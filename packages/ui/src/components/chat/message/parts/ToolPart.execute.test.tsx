@@ -1,27 +1,14 @@
 import { act } from 'react';
 import { expect, test } from 'bun:test';
-import { plugin } from 'bun';
-import { pathToFileURL } from 'node:url';
 import { createRoot } from 'react-dom/client';
 import { Window } from 'happy-dom';
 import { OpenCode } from '@opencode/client';
-import type { ToolPart as ToolPartData } from '@/lib/opencode/model';
+import type { JsonValue, ToolPart as ToolPartData } from '@/lib/opencode/model';
 import { SyncProvider } from '@/sync/sync-context';
 import { I18nProvider } from '@/lib/i18n';
 import { ThemeSystemContext, type ThemeContextValue } from '@/contexts/theme-system-context';
 import { getDefaultTheme } from '@/lib/theme/themes';
 import { useGuestsStore } from '@/lib/guests/store';
-
-// Bun does not implement Vite's worker asset-query imports.
-plugin({
-  name: 'tool-guest-worker-url',
-  setup(build) {
-    build.onLoad({ filter: /markdown-shiki\.worker\.ts\?worker&url$/ }, ({ path }) => ({
-      contents: `export default ${JSON.stringify(pathToFileURL(path.split('?')[0]).href)};`,
-      loader: 'js',
-    }));
-  },
-});
 
 const { default: ToolPart } = await import('./ToolPart');
 
@@ -164,6 +151,48 @@ test('a Code Mode call shows its script, the tools it called, and the truncation
     expect(container.textContent).toContain('OpenCodeListed worktrees, Renamed the session');
     expect(container.textContent).not.toContain('Script');
     expect(container.querySelector('use[href="#mg-opencode"]')).not.toBeNull();
+
+    // Magio actions draw their own view of the answer, never the envelope's JSON.
+    const views: Array<[string, string, { [key: string]: JsonValue }, string[]]> = [
+      ['magio_memory', 'memory.read', { memory: { memoryId: 'm1', title: 'Telemetry caveats', type: 'reference', scope: 'project', body: 'Counts are per install.' } }, ['Read a memory', 'Reference · This project', 'Telemetry caveats', 'Counts are per install.', 'Show the raw answer']],
+      ['magio', 'session.messages', { sessionId: 'ses_x', directory: '/repo', role: 'all', messages: [{ id: 'b', role: 'assistant', createdAt: 2, completedAt: 3, model: 'a/b', text: 'Fixed the cookie.' }] }, ['Agent · a/b', 'Fixed the cookie.', 'Open session']],
+      ['magio', 'pr.watch', { watching: { url: 'https://github.com/a/b/pull/7', number: 7, title: 'Fix login', status: 'pending' }, next: 'x' }, ['#7 Fix login', 'Checks running']],
+      ['magio', 'wait.start', { waiting: { waitId: 'wait_1', source: 'timer', extension: 'Magio', title: 'Timer', label: '20 min', args: { minutes: 20 }, status: 'waiting' }, next: 'x' }, ['Timer · 20 min']],
+      ['magio', 'wait.start', { waiting: { waitId: 'wait_2', source: 'kit/deploy', extension: 'Deploy Kit', title: 'Deploy', label: 'prod', args: {}, status: 'waiting' }, next: 'x' }, ['Deploy (prod)', 'Deploy Kit']],
+      ['magio', 'wait.list', { waiting: [{ waitId: 'https://github.com/a/b/pull/7', source: 'pr', extension: 'Magio', title: '#7 Fix login', label: 'failed', args: { url: 'https://github.com/a/b/pull/7' }, status: 'waiting' }], sources: [{ source: 'timer', extension: 'Magio', title: 'Timer' }, { source: 'pr', extension: 'Magio', title: 'Pull request' }] }, ['Waiting on', '#7 Fix login', 'Can wait on', 'Timer', 'Pull request']],
+      ['magio_web', 'browser.inspect', { ok: true, selector: '#save', tag: 'button', label: 'Save', styles: { color: 'red' } }, ['button · Save', '#save', 'color', 'red']],
+      ['magio_web', 'browser.scroll', { ok: true, scrollY: 400, maxScrollY: 1200, atTop: false, atBottom: false }, ['Position', '400 of 1200 px']],
+      ['magio_workflow', 'workflow.check', { name: 'audit-routes', description: 'Audit every route', phases: ['Find', 'Audit'], limits: { concurrentAgents: 8, agentsPerRun: 200 } }, ['audit-routes', 'Audit every route', '1. Find', '2. Audit']],
+      ['magio_workflow', 'workflow.status', { id: 'run_1', parentSessionId: 'ses_exec', directory: '/repo', name: 'audit-routes', description: 'Audit every route', state: 'running', attempt: 1, createdAt: 1, currentPhase: 'Audit', phases: ['Find', 'Audit'], agents: [{ key: 'a', label: 'One', phase: 'Audit', state: 'completed' }, { key: 'b', label: 'Two', phase: 'Audit', state: 'running' }], logs: [] }, ['Running', 'Audit', '1 of 2 done']],
+      ['magio_workflow', 'workflow.result', { runId: 'run_1', state: 'completed', result: 'Two routes lack auth.' }, ['Done', 'Two routes lack auth.']],
+      ['magio_workflow', 'workflow.list', { workflows: [{ name: 'audit-routes', description: 'Audit every route' }], runs: [{ runId: 'run_1', name: 'audit-routes', state: 'failed', createdAt: 1 }] }, ['Saved', 'Runs', 'Failed']],
+    ];
+    for (const [tool, action, data, expected] of views) {
+      const viewPart: ToolPartData = {
+        ...part,
+        id: `prt_${action}`,
+        state: {
+          status: 'completed',
+          input: { code: 'return await tools.x()' },
+          output: JSON.stringify({ schemaVersion: 1, ok: true, action, data }),
+          metadata: { toolCalls: [{ tool, status: 'completed', input: { action, parameters: {} } }] },
+          time: { start: 1, end: 2 },
+        },
+      };
+      await act(async () => {
+        root.render(
+          <SyncProvider sdk={sdk} directory="">
+            <I18nProvider>
+              <ThemeSystemContext.Provider value={themeContext}>
+                <ToolPart key={viewPart.id} part={viewPart} isExpanded isMobile={false} onToggle={() => {}} />
+              </ThemeSystemContext.Provider>
+            </I18nProvider>
+          </SyncProvider>,
+        );
+      });
+      for (const text of expected) expect(container.textContent).toContain(text);
+      expect(container.textContent).not.toContain('schemaVersion');
+    }
   } finally {
     await act(async () => { root.unmount(); });
     await happyWindow.happyDOM.abort();

@@ -23,7 +23,6 @@ module.exports = (context) => {
   // main executable alone, so the whole bundle is signed in one pass.
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', path.join(context.appOutDir, `${appInfo.productFilename}.app`)], { stdio: 'inherit' });
 
-  // The compiled catalog sits with the other icons of the build's channel.
   const iconsDir = process.env.MAGIO_DESKTOP_CHANNEL === 'canary' ? 'icons-canary' : 'icons';
   const sourceAssetsPath = path.join(__dirname, '..', 'resources', iconsDir, 'Assets.car');
 

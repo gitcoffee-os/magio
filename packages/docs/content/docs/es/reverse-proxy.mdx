@@ -35,6 +35,7 @@ Usa esta página si ejecutas Magio detrás de Nginx, Nginx Proxy Manager, Caddy,
 - Desactiva gzip en el proxy si Magio ya comprime las respuestas.
 - Mantén la compresión activada en una sola capa.
 - Reenvía las cabeceras de proxy habituales como `Host`, `X-Forwarded-For` y `X-Forwarded-Proto`.
+- Si el proxy se ejecuta en otra máquina o en otro contenedor, añade su dirección a [`MAGIO_TRUSTED_PROXIES`](/es/environment/#magio_trusted_proxies). Si no, todos los que están detrás comparten un mismo límite de intentos de inicio de sesión fallidos.
 - Aumenta los límites de tamaño del cuerpo si los usuarios suben archivos.
 
 ## Lista de comprobación rápida

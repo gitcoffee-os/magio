@@ -21,7 +21,6 @@ export function PullRequestComparisonSelector({ comparison, mobile = false }: {
   mobile?: boolean;
 }) {
   const { t: translate } = useI18n();
-  // The provider's own words and numbers: `!` and merge requests on a GitLab project.
   const descriptor = useSourceControlProvider(comparison.provider);
   const t = (key: I18nKey) => translate(changeRequestCopy(key, descriptor.terminology.changeRequest));
   const reference = (number: number) => formatChangeRequestReference(descriptor, number);
@@ -61,8 +60,8 @@ export function PullRequestComparisonSelector({ comparison, mobile = false }: {
           return <CommandItem key={key} value={key} className={mobile ? 'min-h-11' : undefined}
             onSelect={() => { comparison.select(pr); changeOpen(false); }}>
             <div className="min-w-0 flex-1">
-              <div className="truncate typography-ui-label" title={pr.title}>{reference(pr.number)} {pr.title}</div>
-              <div className="truncate typography-meta text-muted-foreground">{joinProjectPath(pr.project.owner, pr.project.name)} · {pr.head} → {pr.base}</div>
+              <div dir="auto" className="mg-ui-start-align truncate typography-ui-label" title={pr.title}>{reference(pr.number)} {pr.title}</div>
+              <div dir="ltr" className="mg-ui-start-align truncate typography-meta text-muted-foreground">{joinProjectPath(pr.project.owner, pr.project.name)} · {pr.head} → {pr.base}</div>
             </div>
             {selected?.number === pr.number && selected.sourceRepo?.owner === pr.project.owner && selected.sourceRepo?.repo === pr.project.name
               && <Icon name="check" className="size-3.5" />}
@@ -84,7 +83,6 @@ export function PullRequestComparisonSelector({ comparison, mobile = false }: {
     <HoverTooltip label={selected?.sourceRepo ? `${joinProjectPath(selected.sourceRepo.owner, selected.sourceRepo.repo)} ${selectedLabel}` : label} side="bottom">
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
     </HoverTooltip>
-    {/* Kept to the room the popup has: the list scrolls inside it instead of running past its edge. */}
     <DropdownMenuContent align="start" className="flex max-h-[min(var(--available-height),32rem)] w-[32rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0">{picker}</DropdownMenuContent>
   </DropdownMenu>;
 }

@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { execGit } from './bridge-git-process-runtime';
+import { normalizeWindowsDriveLetter } from './pathUtils';
 
 const MAX_FILE_ATTACH_SIZE_BYTES = 20 * 1024 * 1024;
 
@@ -115,8 +116,8 @@ export const readUriAsAttachment = async (
 };
 
 const isPathInside = (candidatePath: string, parentPath: string): boolean => {
-  const normalizedCandidate = path.resolve(candidatePath);
-  const normalizedParent = path.resolve(parentPath);
+  const normalizedCandidate = normalizeWindowsDriveLetter(path.resolve(candidatePath));
+  const normalizedParent = normalizeWindowsDriveLetter(path.resolve(parentPath));
   return normalizedCandidate === normalizedParent || normalizedCandidate.startsWith(`${normalizedParent}${path.sep}`);
 };
 
@@ -305,11 +306,6 @@ const searchFilesystemFiles = async (
   const rootUri = vscode.Uri.file(rootPath);
   const queue: vscode.Uri[] = [rootUri];
   const visited = new Set<string>([normalizeFsPath(rootUri.fsPath)]);
-  // An empty query stops at `limit` candidates: any file serves. A query
-  // must keep walking until the tree or the default-search ceiling is
-  // reached: weak shallow matches otherwise exhaust a candidate budget
-  // before exact deeper matches are ever visited. Mirrors the web server's
-  // `search.js` ceiling; keep the two in agreement.
   const candidates: Array<{ name: string; path: string; relativePath: string; extension?: string; score: number }> = [];
   let inspectedFiles = 0;
   const reachedSearchStop = () => (matchAll

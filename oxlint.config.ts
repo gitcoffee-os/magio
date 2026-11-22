@@ -26,8 +26,13 @@ export default defineConfig({
   ],
   overrides: [
     {
+      files: ["packages/web/server/lib/spaces/gatekeeper-program.cjs"],
+      rules: { "magio/gatekeeper-standard-library": "error" },
+    },
+    {
       files: TYPESCRIPT_FILES,
       rules: {
+        "magio/no-valueof-type-escape": "error",
         "for-direction": "error",
         "no-async-promise-executor": "error",
         "no-case-declarations": "error",
@@ -96,12 +101,29 @@ export default defineConfig({
         "react-hooks/rules-of-hooks": "error",
         "react-hooks/exhaustive-deps": "warn",
         "react/only-export-components": ["error", { allowConstantExport: true }],
+        "magio/no-virtualizer-return-from-hooks": "error",
+        "magio/no-session-list-scan-in-selectors": "error",
       },
+    },
+    {
+      files: ["packages/web/server/**/*.ts", "packages/web/bin/**/*.ts"],
+      rules: {
+        "magio/server-js-specifiers": "error",
+        "magio/origin-check-awaited": "error",
+        "typescript/no-non-null-assertion": "error",
+        "typescript/ban-ts-comment": ["error", {
+          "ts-ignore": "allow-with-description",
+          "ts-expect-error": "allow-with-description",
+          "ts-nocheck": true,
+          "minimumDescriptionLength": 10
+        }]
+      }
     },
     {
       files: ["packages/ui/src/**/*.ts", "packages/ui/src/**/*.tsx"],
       rules: {
         "magio/no-physical-sides": "error",
+        "magio/no-cross-runtime-imports": "error",
       },
     },
   ],

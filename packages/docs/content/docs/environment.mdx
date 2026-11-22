@@ -50,6 +50,10 @@ Starts Magio in headless mode when set to `true` or `1`. API routes stay availab
 
 Origins allowed to show Magio inside a frame on their own page, separated by spaces, for example `https://dash.example.com`. `*` allows any site. By default only Magio itself and its desktop and mobile apps may frame it, which keeps other sites from overlaying its buttons.
 
+### `MAGIO_TRUSTED_PROXIES`
+
+Addresses of reverse proxies that run on another machine or in another container, separated by commas, such as `192.168.1.10` or `172.18.0.0/16`. Magio limits failed sign-in attempts per client and reads the client's address from `X-Forwarded-For` only when the request comes from this machine or from an address listed here. A proxy that isn't listed counts as one client, so one person's failed attempts can keep everyone behind it from signing in for a while.
+
 ### `MAGIO_DATA_DIR`
 
 Overrides the Magio data directory. The default is `~/.config/magio`.

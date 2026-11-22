@@ -1,4 +1,4 @@
-import type { ApnsTokenPayload, PushAPI, PushSubscribePayload, PushUnsubscribePayload } from '@magio/ui/lib/api/types';
+import type { ApnsTokenPayload, PushAPI, PushSubscribePayload, PushUnsubscribePayload } from '@magio/ui/lib/api/push';
 import { runtimeFetch } from '@magio/ui/lib/runtime-fetch';
 
 const fetchJson = async <T>(input: string | URL | Request, init?: RequestInit): Promise<T | null> => {
@@ -76,5 +76,9 @@ export const createWebPushAPI = (): PushAPI => ({
       },
       body: JSON.stringify(payload),
     });
+  },
+
+  async getDeliveryStatus() {
+    return fetchJson<{ localOnly: boolean }>('/api/push/delivery');
   },
 });

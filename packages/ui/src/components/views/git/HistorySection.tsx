@@ -69,7 +69,6 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
   onActionSuccess,
 }) => {
   const { t } = useI18n();
-  // "Load more" grows the count past the listed sizes; the trigger then shows the number.
   const selectedLogSizeOption = LOG_SIZE_OPTIONS.find((option) => option.value === logMaxCount);
   const [isOpen, setIsOpen] = React.useState(true);
   const isGraphMode = mode === 'graph';
@@ -89,7 +88,6 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
     [laned]
   );
 
-  // Early return AFTER all hooks
   if (!log) {
     return null;
   }
@@ -178,7 +176,7 @@ export const HistorySection: React.FC<HistorySectionProps> = ({
             <div className="flex items-center gap-2 px-3 py-1.5" aria-hidden>
               <span className="h-px flex-1 bg-edge" />
               <span className="inline-flex max-w-[80%] items-center gap-1 typography-micro text-muted-foreground">
-                <span className="truncate" title={branchDivider.branchName}>{branchDivider.branchName}</span>
+                <span dir="ltr" className="truncate" title={branchDivider.branchName}>{branchDivider.branchName}</span>
                 {dividerIcon}
               </span>
               <span className="h-px flex-1 bg-edge" />

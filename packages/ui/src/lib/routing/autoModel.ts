@@ -1,8 +1,3 @@
-/**
- * The Auto routing sentinel. The composer sends it as an ordinary model; the
- * Magio server replaces it with a real model before OpenCode sees the
- * request. It is never a provider OpenCode knows about.
- */
 export const AUTO_PROVIDER_ID = 'magio';
 export const AUTO_MODEL_ID = 'auto';
 

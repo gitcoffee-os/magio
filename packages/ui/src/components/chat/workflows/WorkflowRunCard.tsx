@@ -14,17 +14,10 @@ import { selectWorkflowsShown } from '@/lib/workflows/availability';
 import { ButtonTooltip } from '@/components/ui/action-toolbar';
 import { useWorkflowRunAction, workflowRunLook } from './workflowRunPresentation';
 
-/**
- * The run a `workflow.run` call proposed, drawn in place of the call's row:
- * the plan the user approves, then how far the run got. The state comes from
- * the server's run, not from the call, so the card is current after a reload
- * and on every device.
- */
 export const WorkflowRunCard: React.FC<{ sessionId: string; runId: string }> = ({ sessionId, runId }) => {
   const { t } = useI18n();
   const run = useWorkflowRun(sessionId, runId);
   const status = useWorkflowRunsStore((state) => state.bySession[sessionId]?.status);
-  // Where workflows are unavailable (VS Code) or turned off no runs are read; a card says which.
   const available = useUIStore((state) => state.agentWorkflowFeatureAvailable);
   const shown = useUIStore(selectWorkflowsShown);
 
@@ -55,7 +48,6 @@ const WorkflowRunCardBody: React.FC<{ run: WorkflowRun }> = ({ run }) => {
   const look = workflowRunLook(run.state);
   const phases = React.useMemo(() => groupWorkflowAgentsByPhase(run), [run]);
   const busy = pending === run.id;
-  // The Workflows panel lives in the context panel, which the phone and VS Code do not have.
   const isMobile = useUIStore((state) => state.isMobile);
   const panelAvailable = !isMobile && !isVSCodeRuntime();
 
@@ -86,13 +78,13 @@ const WorkflowRunCardBody: React.FC<{ run: WorkflowRun }> = ({ run }) => {
           {t(look.labelKey)}
         </span>
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">{run.description}</p>
+      <p dir="auto" className="mt-1 text-sm text-muted-foreground">{run.description}</p>
 
       {phases.length > 0 ? (
         <ol className="mt-2 flex flex-col gap-0.5">
           {phases.map((phase) => (
             <li key={phase.title ?? ''} className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
-              <span className="min-w-0 flex-1 truncate text-foreground">{phase.title ?? t('chat.workflow.phase.unphased')}</span>
+              <span dir={phase.title ? 'auto' : undefined} className="min-w-0 flex-1 truncate mg-ui-start-align text-foreground">{phase.title ?? t('chat.workflow.phase.unphased')}</span>
               {phase.agents.length > 0 ? (
                 <span className="shrink-0 tabular-nums text-muted-foreground" dir="auto">
                   {phase.done}/{phase.agents.length}
@@ -104,7 +96,7 @@ const WorkflowRunCardBody: React.FC<{ run: WorkflowRun }> = ({ run }) => {
       ) : null}
 
       {run.error && (run.state === 'failed' || run.state === 'stopped') ? (
-        <p className="mt-2 text-[0.8125rem]" style={{ color: run.state === 'failed' ? 'var(--status-error)' : undefined }}>
+        <p dir="auto" className="mt-2 text-[0.8125rem]" style={{ color: run.state === 'failed' ? 'var(--status-error)' : undefined }}>
           {run.error}
         </p>
       ) : null}

@@ -50,6 +50,10 @@ Güvendiğiniz bir cihazda oturumun kaç gün geçerli kalacağı. Varsayılan `
 
 Magio'ı kendi sayfalarındaki bir çerçevede gösterebilecek origin'ler, boşlukla ayrılmış, örneğin `https://dash.example.com`. `*` her siteye izin verir. Varsayılan olarak yalnızca Magio'ın kendisi ve masaüstü ile mobil uygulamaları onu gömebilir; böylece başka siteler düğmelerinin üstüne bir şey yerleştiremez.
 
+### `MAGIO_TRUSTED_PROXIES`
+
+Başka bir makinede veya başka bir konteynerde çalışan ters proxy'lerin adresleri, virgülle ayrılmış olarak; örneğin `192.168.1.10` veya `172.18.0.0/16`. Magio başarısız giriş denemelerini istemci başına sınırlar ve istemcinin adresini `X-Forwarded-For` başlığından yalnızca istek bu makineden ya da burada listelenen bir adresten geldiğinde okur. Listede olmayan bir proxy tek bir istemci sayılır; bu yüzden bir kişinin başarısız denemeleri, arkasındaki herkesin bir süre giriş yapamamasına yol açabilir.
+
 ### `MAGIO_DATA_DIR`
 
 Magio veri dizinini geçersiz kılar. Varsayılan `~/.config/magio`.

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { resolveBunExecutable } from '../../../scripts/lib/bun-executable.mjs';
-import { withoutInjectedEnv } from '../server/lib/injected-env.js';
+if (!process.versions.bun) await import('./register-server-sources.mjs');
+const { assignInjectedEnv, injectedEnvKeys, withoutInjectedEnv } = await import('../server/lib/injected-env.js');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +17,11 @@ export function createDevServerWatchCommand(options = {}) {
   const bunExecutable = options.bunExecutable ?? resolveBunExecutable({ env, platform });
   const configuredPort = env.MAGIO_PORT?.trim();
   const port = configuredPort || '3001';
+  const childEnv = withoutInjectedEnv(env);
+  if (env.MAGIO_ELECTRON_DEV === '1' && env.MAGIO_ELECTRON_DEV_DATA_DIR && injectedEnvKeys(env).has('MAGIO_DATA_DIR')) {
+    assignInjectedEnv(childEnv, { MAGIO_DATA_DIR: env.MAGIO_ELECTRON_DEV_DATA_DIR });
+  }
+  delete childEnv.MAGIO_ELECTRON_DEV_DATA_DIR;
 
   if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
     throw new Error(`Invalid MAGIO_PORT: ${port}`);
@@ -31,24 +37,16 @@ export function createDevServerWatchCommand(options = {}) {
           '--watch',
           'server',
           '--ext',
-          'js',
+          'js,ts',
           '--exec',
           `bun server/index.js --port ${port}`,
         ],
     spawnOptions: {
       cwd: webRoot,
       stdio: 'inherit',
-      // A shell an agent or the integrated terminal opens carries the app's
-      // own server settings (its UI password, `MAGIO_RUNTIME=desktop`,
-      // its web assets); the dev server would ask for that password and half
-      // act as the desktop. The record holds names only, so an inline
-      // override of a recorded name goes too; that fails closed (without
-      // `MAGIO_HOST` it stays on loopback), and
-      // `env -u MAGIO_INJECTED_ENV` keeps everything.
       env: {
-        ...withoutInjectedEnv(env),
+        ...childEnv,
         MAGIO_RELAY_HOST: env.MAGIO_RELAY_HOST || 'off',
-        // The dev UI runs on its own loopback port (Vite); see allowsLocalDevOrigins.
         MAGIO_ALLOW_DEV_ORIGINS: '1',
       },
       windowsHide: true,

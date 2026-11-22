@@ -34,6 +34,7 @@ import {
   isQuotaProviderMethod,
   readQuotaProviderRequest,
 } from './service-providers.ts';
+import type { SourceControlMutationResult, SourceControlReconcileData } from './service-providers.ts';
 
 describe('browser provider contract', () => {
   test('reads the body the host posts and refuses anything else', () => {
@@ -91,6 +92,8 @@ describe('source-control provider contract', () => {
       v: 1, requestId: 'req-1', method: 'listIssues', provider: 'ext-teahouse', session, input: { directory: '/repo', remote: 'origin', page: 1 },
     });
     expect(readSourceControlProviderRequest(call({ method: 'auth.verify', session: { ...session, user: null }, input: {} }))?.session?.user).toBeNull();
+    expect(readSourceControlProviderRequest(call({ method: 'auth.status', session: { ...session, user: null }, input: {} }))?.session)
+      .toEqual({ ...session, user: null });
     expect(readSourceControlProviderRequest(call({ session: null }))?.session).toBeNull();
 
     expect(readSourceControlProviderRequest('not json')).toBeNull();
@@ -101,18 +104,18 @@ describe('source-control provider contract', () => {
     expect(readSourceControlProviderRequest(call({ requestId: '' }))).toBeNull();
     expect(readSourceControlProviderRequest(call({ input: [] }))).toBeNull();
     expect(readSourceControlProviderRequest(call({ session: { ...session, handle: '' } }))).toBeNull();
-    expect(readSourceControlProviderRequest(call({ session: { ...session, user: { id: '7', login: 'mona' } } }))).toBeNull();
   });
 
   test('forwards the auth hooks, the fifteen reads and the three mutation steps, each with its deadline', () => {
     expect(SOURCE_CONTROL_PROVIDER_METHODS.filter((method) => !method.includes('.'))).toHaveLength(15);
-    expect(SOURCE_CONTROL_PROVIDER_METHODS).toHaveLength(20);
+    expect(SOURCE_CONTROL_PROVIDER_METHODS).toHaveLength(21);
     expect(isSourceControlProviderMethod('mutation.perform')).toBe(true);
     expect(isSourceControlProviderMethod('references')).toBe(false);
     expect(sourceControlProviderTimeoutMs('changeRequestStatus')).toBe(12_000);
     expect(sourceControlProviderTimeoutMs('listIssues')).toBe(20_000);
     expect(sourceControlProviderTimeoutMs('mutation.reconcile')).toBe(30_000);
     expect(sourceControlProviderTimeoutMs('auth.probe')).toBe(15_000);
+    expect(sourceControlProviderTimeoutMs('auth.status')).toBe(15_000);
   });
 
   test('the forge helper posts to the callback listener with the handle and relays any forge status', async () => {
@@ -162,8 +165,20 @@ describe('source-control provider contract', () => {
   });
 
   test('answers the host acts on are checked deeply', () => {
-    expect(schemas.data['auth.verify'].safeParse({ user: { id: 7, login: 'mona' } }).success).toBe(true);
-    expect(schemas.data['auth.verify'].safeParse({ user: { id: '7', login: 'mona' } }).success).toBe(false);
+    for (const id of [7, Number.MAX_SAFE_INTEGER, 'member:mona', '0007', '90071992547409931234567', ' member:mona ', 'x'.repeat(256)]) {
+      const user = { id, login: 'mona' };
+      expect(schemas.data['auth.verify'].parse({ user }).user).toEqual(user);
+      expect(schemas.data['auth.status'].parse({ user }).user).toEqual(user);
+      expect(readSourceControlProviderRequest(call({ session: { ...session, user } }))?.session?.user).toEqual(user);
+    }
+    for (const id of ['', 'x'.repeat(257), 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, null, true]) {
+      const user = { id, login: 'mona' };
+      expect(schemas.data['auth.verify'].safeParse({ user }).success).toBe(false);
+      expect(schemas.data['auth.status'].safeParse({ user }).success).toBe(false);
+      expect(readSourceControlProviderRequest(call({ session: { ...session, user } }))).toBeNull();
+    }
+    expect(schemas.data['auth.status'].safeParse({ user: null }).success).toBe(true);
+    expect(schemas.data['auth.status'].safeParse({}).success).toBe(false);
     expect(schemas.data['auth.probe'].safeParse({ supported: true, version: '1.22.0' }).success).toBe(true);
 
     const head = schemas.data.readChangeRequestHead.safeParse({
@@ -188,6 +203,14 @@ describe('source-control provider contract', () => {
     expect(schemas.data['mutation.perform'].safeParse({ number: 4, url: 'https://x' }).success).toBe(false);
     expect(schemas.data['mutation.reconcile'].safeParse({ state: 'succeeded', result: { number: 4 } }).success).toBe(true);
     expect(schemas.data['mutation.reconcile'].safeParse({ state: 'running' }).success).toBe(false);
+
+    const converted: SourceControlMutationResult = { number: 4, draft: true };
+    const reconciled: SourceControlReconcileData = { state: 'succeeded', result: { number: 4, draft: false } };
+    expect(schemas.data['mutation.perform'].parse(converted)).toEqual(converted);
+    expect(schemas.data['mutation.reconcile'].parse(reconciled)).toEqual(reconciled);
+    expect(schemas.mutationResult.safeParse({ number: 4, draft: true }).success).toBe(true);
+    expect(schemas.data['mutation.perform'].safeParse({ number: 4, draft: 'yes' }).success).toBe(false);
+    expect(schemas.data['mutation.reconcile'].safeParse({ state: 'succeeded', result: { number: 4, draft: 1 } }).success).toBe(false);
 
     expect(schemas.data.liveSummaries.safeParse({
       summaries: [{ owner: 'mona', repo: 'tea', number: 3, state: 'open', draft: false, title: 'T', mergeable: null, mergeableState: null, checks: null }],
@@ -227,11 +250,53 @@ describe('source-control provider contract', () => {
     }).success).toBe(true);
   });
 
+  test('invalid reviewer states do not discard comments or references', () => {
+    const context = {
+      issueComments: [{ id: '1', body: 'Still here' }],
+      references: [{ kind: 'issue', number: 2, url: 'https://tea.example.com/mona/tea/issues/2', createdAt: null }],
+    };
+    const approved = { user: { id: '9', username: 'ann' }, state: 'approved' };
+    const invalid = [{ user: { id: '9' }, state: 'approved' }, { user: { id: '10', username: 'bo' }, state: 'unknown' }];
+    const { changeRequestContext } = schemas.data;
+    expect(changeRequestContext.parse({ ...context, reviewerStates: [...invalid, approved] })).toEqual({
+      ...context, reviewerStates: [approved],
+    });
+    expect(changeRequestContext.parse({ ...context, reviewerStates: invalid })).toEqual(context);
+    expect(changeRequestContext.parse({ ...context, reviewerStates: 'not a list' })).toEqual(context);
+  });
+
   test('reads the UI parses itself pass as any JSON object or array', () => {
     expect(schemas.data.listIssues.safeParse({ items: [], page: 1, hasMore: false }).success).toBe(true);
     expect(schemas.data.projectBranches.safeParse(['main']).success).toBe(true);
     expect(schemas.data.listIssues.safeParse('items').success).toBe(false);
     expect(schemas.data.listIssues.safeParse(null).success).toBe(false);
+  });
+
+  test('a timeline reference is checked entry by entry and stays absent when the host did not answer', () => {
+    const reference = { kind: 'pull', number: 2, url: 'https://tea.example.com/mona/tea/pulls/2', createdAt: '2026-10-03T10:00:00Z' };
+    const detail = schemas.data.getIssue.parse({ number: 1, references: [reference] });
+    expect(detail.references).toEqual([reference]);
+    expect(Object.hasOwn(schemas.data.getIssue.parse({ number: 1 }), 'references')).toBe(false);
+    expect(Object.hasOwn(schemas.data.changeRequestContext.parse({ changeRequest: {} }), 'references')).toBe(false);
+    expect(schemas.data.changeRequestContext.parse({ references: [reference] }).references).toEqual([reference]);
+  });
+
+  test('a malformed timeline reference is dropped without failing the item it rides on', () => {
+    const reference = { kind: 'pull', number: 2, url: 'https://tea.example.com/mona/tea/pulls/2', createdAt: '2026-10-03T10:00:00Z' };
+    const malformed = [
+      { ...reference, kind: 'discussion' },
+      { ...reference, number: '2' },
+      { ...reference, url: 'not a url' },
+      { kind: 'issue', number: 1, url: 'https://tea.example.com/mona/tea/issues/1' },
+    ];
+    for (const method of ['getIssue', 'changeRequestContext'] as const) {
+      const mixed = schemas.data[method].parse({ number: 1, references: [...malformed, reference] });
+      expect(mixed).toEqual({ number: 1, references: [reference] });
+      const none = schemas.data[method].parse({ number: 1, references: malformed });
+      expect(none).toEqual({ number: 1 });
+      expect(Object.hasOwn(none, 'references')).toBe(false);
+      expect(schemas.data[method].parse({ number: 1, references: 'not a list' })).toEqual({ number: 1 });
+    }
   });
 
   test('the outbound proxy takes only a path on the instance and the allowed headers', () => {
@@ -457,6 +522,7 @@ describe('quota provider contract', () => {
     expect(usage.safeParse({ ...result, usage: { windows: { '5h': { usedPercent: 1, resetAt: 1.5 } } } }).success).toBe(false);
     expect(usage.safeParse({ ...result, usage: { windows: { '5h': { usedPercent: 1, valueLabel: 'x'.repeat(129) } } } }).success).toBe(false);
     expect(usage.safeParse({ ...result, usage: { windows: { '5h': { usedPercent: 1, value: { kind: 'spend', spent: 1, limit: 0 } } } } }).success).toBe(false);
+    expect(usage.safeParse({ ...result, usage: { windows: { '5h': { usedPercent: 1, value: { kind: 'spend', spent: null, limit: null } } } } }).success).toBe(false);
     expect(usage.safeParse({ ...result, planLabel: 'x'.repeat(129) }).success).toBe(false);
     expect(usage.safeParse({ ok: true, configured: true, usage: { windows: {}, models: Object.fromEntries(Array.from({ length: 65 }, (_, index) => [`m${index}`, { windows: {} }])) } }).success).toBe(false);
     expect(quotaProviderSchemasV1.envelope.safeParse({ ok: false, error: { message: 'down', status: 503 } }).success).toBe(true);

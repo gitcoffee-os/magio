@@ -120,6 +120,7 @@ describe('Gerrit change context', () => {
     expect(result.changeRequest).toMatchObject({ number: 42, revisionNumber: 3, labels: [{ name: 'ui' }] });
     expect(result.voteLabels.map((label) => [label.name, label.status])).toEqual([['Code-Review', 'recommended'], ['Verified', 'approved']]);
     expect(result.submitRequirements).toEqual([{ name: 'Code-Review', status: 'unsatisfied' }]);
+    expect(result.reviewerStates.map(({ user, state }) => [user.username, state])).toEqual([['carol', 'pending'], ['bob', 'commented']]);
     expect(result.revisions.map((revision) => revision.number)).toEqual([1, 2, 3]);
     expect(result.issueComments.map((comment) => comment.revision)).toEqual([1, 2, 3, 3, 3]);
     expect(result.reviewComments).toEqual([expect.objectContaining({ path: 'src/login.js', line: 2, revision: 3, body: 'Nit: name this field.' })]);
@@ -351,6 +352,26 @@ describe('Gerrit mutations', () => {
     await expect(service.setState({ providerTarget, state: 'closed' })).resolves.toEqual({ state: 'closed' });
     await expect(service.reconcileStateMutation(providerTarget, 'closed')).resolves.toMatchObject({ state: 'succeeded' });
     await expect(service.reconcileStateMutation(providerTarget, 'open')).resolves.toMatchObject({ state: 'failed' });
+  });
+
+  it('marks a change work-in-progress, and reconciles it by the flag', async () => {
+    let workInProgress = false;
+    const { service, calls } = setup({
+      [`GET ${CHANGE}`]: () => ({ ...fixtures.change, work_in_progress: workInProgress }),
+      [`POST ${CHANGE}/wip`]: () => {
+        workInProgress = true;
+        return new Response('', { status: 200 });
+      },
+    });
+
+    await expect(service.draft({ providerTarget })).resolves.toEqual({ draft: true });
+    expect(calls.some((call) => call.method === 'POST' && call.url.pathname.endsWith('/wip'))).toBe(true);
+    await expect(service.reconcileChangeRequestMutation(providerTarget, 'change-request-draft'))
+      .resolves.toEqual({ state: 'succeeded', result: { draft: true } });
+
+    workInProgress = false;
+    await expect(service.reconcileChangeRequestMutation(providerTarget, 'change-request-draft'))
+      .resolves.toMatchObject({ state: 'failed' });
   });
 
   it('reconciles submit by MERGED and ready by the work-in-progress flag', async () => {

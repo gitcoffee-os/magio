@@ -1,18 +1,44 @@
 import * as React from 'react';
+import { z } from 'zod';
 
 import { Icon } from '@/components/icon/Icon';
 import { UsageProgressBar } from '@/components/sections/usage/UsageProgressBar';
 import { formatSchedule } from '@/components/session/scheduledTaskSchedule';
-import type { ToolInput, ToolPart } from '@/lib/opencode/model';
+import type { JsonValue, ToolInput, ToolPart } from '@/lib/opencode/model';
+import { workflowRunSchema, type WorkflowRun } from '@/lib/workflows/model';
+import { openWorkflowRunInPanel } from '@/lib/workflows/panel';
+import { useWorkflowRun } from '@/lib/workflows/store';
+import { workflowRunLook } from '../../workflows/workflowRunPresentation';
 import { useI18n } from '@/lib/i18n';
-import { formatQuotaResetLabel, formatWindowLabel } from '@/lib/quota';
+import { formatQuotaResetLabel, formatQuotaRowValue, formatWindowLabel } from '@/lib/quota';
 import { useQuotaStore } from '@/stores/useQuotaStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useChatColumnActions } from '../../chatColumnSession';
 import {
     dispatchedSchema,
+    workflowSavedSchema,
+    workflowStoppedSchema,
+    workflowResultSchema,
+    workflowListedSchema,
+    workflowCheckedSchema,
+    browserResizedSchema,
+    browserInspectedSchema,
+    browserNavigatedSchema,
+    browserScrolledSchema,
+    browserSelectedSchema,
+    browserTypedSchema,
+    browserClickedSchema,
+    browserSnapshotSchema,
+    scheduleRanSchema,
+    fileOpenedSchema,
+    workNamedSchema,
+    sessionMessagesSchema,
+    sessionStatusSchema,
+    memoryReadSchema,
     knowledgeListedSchema,
     knowledgeSavedSchema,
     linkedSchema,
+    unlinkedSchema,
     memoriesListedSchema,
     memorySavedSchema,
     modelPreferencesSchema,
@@ -32,27 +58,39 @@ import {
 } from './magioToolEnvelope';
 import { GeneratedImages } from './GeneratedImages';
 import { RawToggleContext, usePanelsAvailable } from './toolResultContext';
-import { Actions, Field, List, ListRow, Section, SessionLinkRow, Warning, WebLinkRow } from './ToolResultParts';
+import { Actions, Field, List, ListRow, Section, SessionLinkRow, Warning, WebLinkRow, type OpenActionInput } from './ToolResultParts';
 import type { ToolPopupContent } from '../types';
+import { PrWatchedBody, WaitListedBody, WaitStartedBody } from './WaitToolOutput';
 
-/**
- * Whether the call worked on the chat's own project. A panel shows the chat's
- * project, so an entry from another one stays readable in the row without a
- * button that would open the wrong project's panel.
- */
 const isOwnProject = (call: MagioCallInput, directory: string): boolean => (
     !call.projectId && (!call.directory || call.directory === directory)
 );
 
+type LinkedEntry = z.infer<typeof linkedSchema>['linked'];
+
+const LinkedRow: React.FC<{ linked: LinkedEntry }> = ({ linked }) => {
+    const repository = linked.id?.includes('#') ? linked.id.slice(0, linked.id.indexOf('#')) : undefined;
+    const label = [linked.number ? `#${linked.number}` : undefined, linked.title].filter(Boolean).join(' ');
+    return <WebLinkRow url={linked.url} icon={linked.kind === 'issue' ? 'record-circle' : 'git-pull-request'} primary={label || linked.url} secondary={repository} />;
+};
+
 const LinkedBody: React.FC<{ data: unknown }> = ({ data }) => {
     const parsed = linkedSchema.safeParse(data);
     if (!parsed.success) return null;
-    const { linked } = parsed.data;
-    const repository = linked.id?.includes('#') ? linked.id.slice(0, linked.id.indexOf('#')) : undefined;
-    const label = [linked.number ? `#${linked.number}` : undefined, linked.title].filter(Boolean).join(' ');
     return (
         <>
-            <WebLinkRow url={linked.url} icon={linked.kind === 'issue' ? 'record-circle' : 'git-pull-request'} primary={label || linked.url} secondary={repository} />
+            <LinkedRow linked={parsed.data.linked} />
+            <Actions />
+        </>
+    );
+};
+
+const UnlinkedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const parsed = unlinkedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    return (
+        <>
+            {parsed.data.unlinked.map((linked) => <LinkedRow key={linked.id ?? linked.url} linked={linked} />)}
             <Actions />
         </>
     );
@@ -87,13 +125,9 @@ const MovedBody: React.FC<{ data: unknown; call: MagioCallInput }> = ({ data, ca
     );
 };
 
-const MemorySavedBody: React.FC<{ data: unknown; call: MagioCallInput; directory: string; isMobile: boolean }> = ({ data, call, directory, isMobile }) => {
+const useMemoryKind = () => {
     const { t } = useI18n();
-    const panels = usePanelsAvailable(isMobile);
-    const parsed = memorySavedSchema.safeParse(data);
-    if (!parsed.success) return null;
-    const { memory, replaced, warning } = parsed.data;
-    const kind = [
+    return (memory: { type?: 'fact' | 'preference' | 'reference'; scope?: 'global' | 'project' }, replaced?: boolean) => [
         memory.type === 'fact' ? t('chat.toolPart.magio.memory.type.fact')
             : memory.type === 'preference' ? t('chat.toolPart.magio.memory.type.preference')
                 : memory.type === 'reference' ? t('chat.toolPart.magio.memory.type.reference') : undefined,
@@ -101,18 +135,34 @@ const MemorySavedBody: React.FC<{ data: unknown; call: MagioCallInput; directory
             : memory.scope === 'project' ? t('chat.toolPart.magio.memory.scope.project') : undefined,
         replaced ? t('chat.toolPart.magio.memory.replaced') : undefined,
     ].filter(Boolean).join(' · ');
-    const body = call.body;
-    const open = () => {
-        const store = useUIStore.getState();
-        store.setProjectContextTab('memory');
-        store.openContextPanelTab(directory, { mode: 'notes' });
-    };
+};
+
+const openMemory = (directory: string) => {
+    const store = useUIStore.getState();
+    store.setProjectContextTab('memory');
+    store.openContextPanelTab(directory, { mode: 'notes' });
+};
+
+const openKnowledge = (directory: string, tab: 'todos' | 'notes' | 'plans') => {
+    const store = useUIStore.getState();
+    store.setProjectContextTab(tab);
+    store.openContextPanelTab(directory, { mode: 'notes' });
+};
+
+const MemorySavedBody: React.FC<{ data: unknown; call: MagioCallInput; directory: string; isMobile: boolean }> = ({ data, call, directory, isMobile }) => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile);
+    const describeKind = useMemoryKind();
+    const parsed = memorySavedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { memory, replaced, warning } = parsed.data;
+    const kind = describeKind(memory, replaced);
     return (
         <>
             {kind ? <div className="typography-meta text-muted-foreground">{kind}</div> : null}
-            {body ? <div className="typography-meta whitespace-pre-wrap break-words text-foreground">{body}</div> : null}
+            {call.body ? <div className="typography-meta whitespace-pre-wrap break-words text-foreground">{call.body}</div> : null}
             <Warning text={warning} />
-            <Actions open={panels && directory ? { label: t('chat.toolPart.magio.open.memory'), icon: 'brain', onOpen: open } : null} />
+            <Actions open={panels && directory ? { label: t('chat.toolPart.magio.open.memory'), icon: 'brain', onOpen: () => openMemory(directory) } : null} />
         </>
     );
 };
@@ -207,14 +257,14 @@ const UsageBody: React.FC<{ data: unknown }> = ({ data }) => {
                     }
                     const { key, window } = tightest;
                     const percent = displayMode === 'remaining' ? window.remainingPercent : window.usedPercent;
-                    const reset = formatQuotaResetLabel(window.resetAt, window.resetAfterFormatted ?? window.resetAtFormatted, timeFormatPreference);
+                    const reset = formatQuotaResetLabel(window.resetAt, window.resetAfterFormatted ?? window.resetAtFormatted, timeFormatPreference, provider.providerId);
                     const caption = [formatWindowLabel(key), reset ? t('settings.usage.card.resetsAt', { time: reset }) : undefined].filter(Boolean).join(' · ');
                     return (
                         <React.Fragment key={provider.providerId}>
                             <span className="truncate text-foreground">{name}</span>
-                            <UsageProgressBar percent={percent} tonePercent={window.usedPercent} className="h-1.5" />
+                            {percent === null ? <span aria-hidden className="h-1.5" /> : <UsageProgressBar percent={percent} tonePercent={window.usedPercent} className="h-1.5" />}
                             <span className="text-end tabular-nums text-foreground">
-                                {percent === null ? '' : `${Math.round(percent)}%`}
+                                {formatQuotaRowValue(window, percent, t)}
                             </span>
                             <span className="truncate text-muted-foreground" title={caption}>{reset}</span>
                         </React.Fragment>
@@ -250,7 +300,7 @@ const SessionsListedBody: React.FC<{ data: unknown }> = ({ data }) => {
         <>
             <List count={sessions.length}>
                 {sessions.map((session) => {
-                    const directory = session.location?.directory;
+                    const { directory } = session;
                     return (
                         <li key={session.id} className="min-w-0">
                             <SessionLinkRow
@@ -292,7 +342,6 @@ const ModelsFoundBody: React.FC<{ data: unknown }> = ({ data }) => {
     const parsed = modelsFoundSchema.safeParse(data);
     if (!parsed.success) return null;
     const { models, total, next } = parsed.data;
-    // A later page of the search: what is left counts from where the next page starts.
     const more = total === undefined || next === undefined ? undefined : next === null ? 0 : total - next;
     return (
         <>
@@ -319,7 +368,6 @@ const MemoriesListedBody: React.FC<{ data: unknown; directory: string; isMobile:
     };
     return (
         <>
-            {/* A scope that failed to load is said so, never shown as empty. */}
             <Warning text={globalUnavailable ? t('chat.toolPart.magio.memory.globalUnavailable') : undefined} />
             <Warning text={projectUnavailable ? t('chat.toolPart.magio.memory.projectUnavailable') : undefined} />
             <List count={memories.length}>
@@ -415,7 +463,6 @@ const ScheduleListedBody: React.FC<{ data: unknown; call: MagioCallInput; direct
     );
 };
 
-/** The page a browser action worked on. */
 const PageLink: React.FC<{ url: string; title: string | undefined }> = ({ url, title }) => (
     <WebLinkRow url={url} icon="global" primary={title || url} secondary={title ? url : undefined} />
 );
@@ -444,12 +491,352 @@ const ScreenshotBody: React.FC<{ data: unknown; part: ToolPart; onShowPopup?: (c
     );
 };
 
-/**
- * What one of Magio's own tools did, in its own terms: the pull
- * request it linked, the session it started, the memory it saved. `null`
- * for an action without its own view, and for an answer this view cannot
- * read, so the row falls back to the plain output.
- */
+const MemoryReadBody: React.FC<{ data: unknown; directory: string; isMobile: boolean }> = ({ data, directory, isMobile }) => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile);
+    const describeKind = useMemoryKind();
+    const parsed = memoryReadSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { memory } = parsed.data;
+    const kind = describeKind(memory);
+    return (
+        <>
+            {kind ? <div className="typography-meta text-muted-foreground">{kind}</div> : null}
+            {memory.title ? <div className="typography-meta font-medium text-foreground break-words">{memory.title}</div> : null}
+            {memory.body ? <div className="typography-meta whitespace-pre-wrap break-words text-foreground">{memory.body}</div> : null}
+            <Actions open={panels && directory ? { label: t('chat.toolPart.magio.open.memory'), icon: 'brain', onOpen: () => openMemory(directory) } : null} />
+        </>
+    );
+};
+
+const MemoryDeletedBody: React.FC<{ directory: string; isMobile: boolean }> = ({ directory, isMobile }) => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile);
+    return <Actions open={panels && directory ? { label: t('chat.toolPart.magio.open.memory'), icon: 'brain', onOpen: () => openMemory(directory) } : null} />;
+};
+
+const KnowledgeTouchedBody: React.FC<{ call: MagioCallInput; directory: string; isMobile: boolean; tab: 'todos' | 'notes' | 'plans' }> = ({ call, directory, isMobile, tab }) => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile) && isOwnProject(call, directory);
+    return <Actions open={panels && directory ? { label: t('chat.toolPart.magio.open.knowledge'), icon: 'sticky-note', onOpen: () => openKnowledge(directory, tab) } : null} />;
+};
+
+const SESSION_STATE_KEYS = {
+    idle: 'chat.toolPart.magio.session.state.idle',
+    busy: 'chat.toolPart.magio.session.state.busy',
+    waiting: 'chat.toolPart.magio.session.state.waiting',
+} as const;
+
+const SessionStatusBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const { openSession } = useChatColumnActions();
+    const parsed = sessionStatusSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { sessionId, directory, sessionStatus } = parsed.data;
+    return (
+        <>
+            <Field label={t('chat.toolPart.magio.field.state')}>{t(SESSION_STATE_KEYS[sessionStatus.type])}</Field>
+            <Actions open={directory ? { label: t('chat.toolPart.magio.open.session'), icon: 'chat-3', onOpen: () => openSession(sessionId, directory) } : null} />
+        </>
+    );
+};
+
+const SessionMessagesBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const { openSession } = useChatColumnActions();
+    const parsed = sessionMessagesSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { sessionId, directory, messages } = parsed.data;
+    return (
+        <>
+            {messages.length === 0 ? <List count={0}>{null}</List> : (
+                <div className="min-w-0 space-y-2">
+                    {messages.map((message) => (
+                        <div key={message.id} className="min-w-0 space-y-0.5">
+                            <div className="flex min-w-0 items-center gap-1.5 typography-micro text-muted-foreground">
+                                <Icon name={message.role === 'user' ? 'user-3' : 'robot-2'} className="size-3 shrink-0" />
+                                <span className="truncate">
+                                    {[message.role === 'user' ? t('chat.toolPart.magio.session.role.user') : t('chat.toolPart.magio.session.role.assistant'), message.model].filter(Boolean).join(' · ')}
+                                </span>
+                            </div>
+                            <div className="typography-meta line-clamp-4 whitespace-pre-wrap break-words text-foreground" title={message.text}>{message.text}</div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <Actions open={directory ? { label: t('chat.toolPart.magio.open.session'), icon: 'chat-3', onOpen: () => openSession(sessionId, directory) } : null} />
+        </>
+    );
+};
+
+const WorkNamedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = workNamedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { title, branch, named } = parsed.data;
+    return (
+        <>
+            {title ? <Field label={t('chat.toolPart.magio.field.title')}>{title}</Field> : null}
+            {branch ? <Field label={t('chat.toolPart.magio.field.branch')}>{branch}</Field> : null}
+            {!named ? <div className="typography-meta text-muted-foreground">{t('chat.toolPart.magio.work.kept')}</div> : null}
+            <Actions />
+        </>
+    );
+};
+
+const FileOpenedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const parsed = fileOpenedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { path } = parsed.data;
+    return (
+        <>
+            <ul><ListRow icon={<Icon name="file-text" className="size-3.5 shrink-0 text-muted-foreground" />} primary={path.split(/[\\/]/).pop() ?? path} secondary={path} title={path} /></ul>
+            <Actions />
+        </>
+    );
+};
+
+const ScheduleRanBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const parsed = scheduleRanSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { task, sessionId, directory, persistError } = parsed.data;
+    return (
+        <>
+            <SessionLinkRow sessionId={sessionId} directory={directory} title={task.name} />
+            <Warning text={persistError} />
+            <Actions />
+        </>
+    );
+};
+
+const ScheduleDeletedBody: React.FC<{ call: MagioCallInput; directory: string; isMobile: boolean }> = ({ call, directory, isMobile }) => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile) && isOwnProject(call, directory);
+    return <Actions open={panels ? { label: t('chat.toolPart.magio.open.scheduled'), icon: 'calendar-schedule', onOpen: () => useUIStore.getState().setScheduledTasksDialogOpen(true) } : null} />;
+};
+
+const viewportText = (viewport: { width: number | null; height: number | null } | undefined, fill: string): string | undefined => {
+    if (!viewport) return undefined;
+    return viewport.width && viewport.height ? `${viewport.width} \u00d7 ${viewport.height}` : fill;
+};
+
+const BrowserSnapshotBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = browserSnapshotSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { url, title, elements, viewport, consoleProblems } = parsed.data;
+    const size = viewportText(viewport, t('chat.toolPart.magio.browser.viewportFill'));
+    return (
+        <>
+            {url ? <PageLink url={url} title={title} /> : null}
+            {size ? <Field label={t('chat.toolPart.magio.field.viewport')}>{size}</Field> : null}
+            <Field label={t('chat.toolPart.magio.field.elements')}>{elements.length}</Field>
+            {consoleProblems && consoleProblems.length > 0 ? (
+                <Section label={t('chat.toolPart.magio.browser.console')}>
+                    {consoleProblems.map((problem, index) => (
+                        <div
+                            key={index}
+                            className="typography-meta break-words"
+                            style={{ color: problem.level === 'error' ? 'var(--status-error)' : 'var(--status-warning)' }}
+                        >
+                            {problem.message}
+                        </div>
+                    ))}
+                </Section>
+            ) : null}
+            <Actions />
+        </>
+    );
+};
+
+const BrowserElementBody: React.FC<{ label: string; target: string | undefined; url: string | undefined }> = ({ label, target, url }) => (
+    <>
+        {target ? <Field label={label}>{target}</Field> : null}
+        {url ? <PageLink url={url} title={undefined} /> : null}
+        <Actions />
+    </>
+);
+
+const BrowserScrolledBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = browserScrolledSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { scrollY, maxScrollY, atTop, atBottom } = parsed.data;
+    const position = atTop ? t('chat.toolPart.magio.browser.atTop')
+        : atBottom ? t('chat.toolPart.magio.browser.atBottom')
+            : t('chat.toolPart.magio.browser.scrollPosition', { position: Math.round(scrollY), max: Math.round(maxScrollY) });
+    return (
+        <>
+            <Field label={t('chat.toolPart.magio.field.position')}>{position}</Field>
+            <Actions />
+        </>
+    );
+};
+
+const BrowserInspectedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = browserInspectedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { selector, tag, label, styles } = parsed.data;
+    const entries = Object.entries(styles);
+    return (
+        <>
+            <Field label={t('chat.toolPart.magio.field.element')}>{[tag, label].filter(Boolean).join(' · ') || selector}</Field>
+            <Field label={t('chat.toolPart.magio.field.selector')}><code className="typography-code break-all">{selector}</code></Field>
+            {entries.length > 0 ? (
+                <Section label={t('chat.toolPart.magio.browser.styles')}>
+                    <ul className="min-w-0 space-y-0.5">
+                        {entries.map(([property, value]) => <ListRow key={property} primary={property} secondary={value} />)}
+                    </ul>
+                </Section>
+            ) : null}
+            <Actions />
+        </>
+    );
+};
+
+const answerText = (value: JsonValue | undefined): string | undefined => {
+    if (value === undefined) return undefined;
+    const plain = z.string().safeParse(value);
+    return plain.success ? plain.data : JSON.stringify(value, null, 2);
+};
+
+const WorkflowRunState: React.FC<{ state: WorkflowRun['state'] }> = ({ state }) => {
+    const { t } = useI18n();
+    const look = workflowRunLook(state);
+    return (
+        <span className="inline-flex items-center gap-1" style={look.color ? { color: look.color } : undefined}>
+            <Icon name={look.icon} className="size-3.5 shrink-0" />
+            {t(look.labelKey)}
+        </span>
+    );
+};
+
+const useOpenWorkflowRun = (isMobile: boolean, sessionId: string, runId: string | undefined): OpenActionInput | null => {
+    const { t } = useI18n();
+    const panels = usePanelsAvailable(isMobile);
+    const directory = useWorkflowRun(sessionId, runId ?? '')?.directory;
+    return panels && directory && runId
+        ? { label: t('chat.toolPart.magio.open.workflow'), icon: 'flow-chart', onOpen: () => openWorkflowRunInPanel(directory, sessionId, runId) }
+        : null;
+};
+
+const WorkflowCheckedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = workflowCheckedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { name, description, phases } = parsed.data;
+    return (
+        <>
+            <div className="typography-meta font-medium text-foreground break-words">{name}</div>
+            {description ? <div className="typography-meta break-words text-muted-foreground">{description}</div> : null}
+            {phases.length > 0 ? (
+                <Section label={t('chat.toolPart.magio.field.phases')}>
+                    <ol className="min-w-0 space-y-0.5">
+                        {phases.map((phase, index) => <ListRow key={phase} primary={`${index + 1}. ${phase}`} />)}
+                    </ol>
+                </Section>
+            ) : null}
+            <Actions />
+        </>
+    );
+};
+
+const WorkflowStatusBody: React.FC<{ data: unknown; isMobile: boolean }> = ({ data, isMobile }) => {
+    const { t } = useI18n();
+    const parsed = workflowRunSchema.safeParse(data);
+    const run = parsed.success ? parsed.data : null;
+    const open = useOpenWorkflowRun(isMobile, run?.parentSessionId ?? '', run?.id);
+    if (!run) return null;
+    const done = run.agents.filter((agent) => agent.state === 'completed').length;
+    return (
+        <>
+            <div className="typography-meta font-medium text-foreground break-words">{run.name}</div>
+            <Field label={t('chat.toolPart.magio.field.state')}><WorkflowRunState state={run.state} /></Field>
+            {run.currentPhase ? <Field label={t('chat.toolPart.magio.field.phase')}>{run.currentPhase}</Field> : null}
+            {run.agents.length > 0 ? (
+                <Field label={t('chat.toolPart.magio.field.agents')}>{t('chat.toolPart.magio.workflow.agentsDone', { done, count: run.agents.length })}</Field>
+            ) : null}
+            {run.error ? <div className="typography-meta break-words" style={{ color: 'var(--status-error)' }}>{run.error}</div> : null}
+            {run.resultPreview ? <div className="typography-meta line-clamp-6 whitespace-pre-wrap break-words text-foreground">{run.resultPreview}</div> : null}
+            <Actions open={open} />
+        </>
+    );
+};
+
+const WorkflowResultBody: React.FC<{ data: unknown; part: ToolPart; isMobile: boolean }> = ({ data, part, isMobile }) => {
+    const { t } = useI18n();
+    const parsed = workflowResultSchema.safeParse(data);
+    const open = useOpenWorkflowRun(isMobile, part.sessionID, parsed.success ? parsed.data.runId : undefined);
+    if (!parsed.success) return null;
+    const answer = parsed.data;
+    const text = answerText('agent' in answer ? answer.agent.result : answer.result);
+    const error = 'agent' in answer ? answer.agent.error : answer.error;
+    return (
+        <>
+            {'agent' in answer ? <Field label={t('chat.toolPart.magio.field.agent')}>{answer.agent.label}</Field> : null}
+            {'state' in answer ? <Field label={t('chat.toolPart.magio.field.state')}><WorkflowRunState state={answer.state} /></Field> : null}
+            {error ? <div className="typography-meta break-words" style={{ color: 'var(--status-error)' }}>{error}</div> : null}
+            {text ? <div className="typography-meta whitespace-pre-wrap break-words text-foreground">{text}</div> : null}
+            <Actions open={open} />
+        </>
+    );
+};
+
+const WorkflowListedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = workflowListedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    const { workflows, runs } = parsed.data;
+    return (
+        <>
+            {workflows.length + runs.length === 0 ? <List count={0}>{null}</List> : null}
+            {workflows.length > 0 ? (
+                <Section label={t('chat.toolPart.magio.workflow.saved')}>
+                    <List count={workflows.length}>
+                        {workflows.map((workflow) => <ListRow key={workflow.name} primary={workflow.name} secondary={workflow.error ?? workflow.description} />)}
+                    </List>
+                </Section>
+            ) : null}
+            {runs.length > 0 ? (
+                <Section label={t('chat.toolPart.magio.workflow.runs')}>
+                    <List count={runs.length}>
+                        {runs.map((run) => <ListRow key={run.runId} primary={run.name} secondary={run.state ? <WorkflowRunState state={run.state} /> : undefined} />)}
+                    </List>
+                </Section>
+            ) : null}
+            <Actions />
+        </>
+    );
+};
+
+const WorkflowChangedBody: React.FC<{ data: unknown; part: ToolPart; isMobile: boolean }> = ({ data, part, isMobile }) => {
+    const { t } = useI18n();
+    const parsed = workflowStoppedSchema.safeParse(data);
+    const open = useOpenWorkflowRun(isMobile, part.sessionID, parsed.success ? parsed.data.runId : undefined);
+    if (!parsed.success) return null;
+    const { reused } = parsed.data;
+    return (
+        <>
+            {reused ? <div className="typography-meta text-muted-foreground">{t('chat.toolPart.magio.workflow.reused', { count: reused })}</div> : null}
+            <Actions open={open} />
+        </>
+    );
+};
+
+const WorkflowSavedBody: React.FC<{ data: unknown }> = ({ data }) => {
+    const { t } = useI18n();
+    const parsed = workflowSavedSchema.safeParse(data);
+    if (!parsed.success) return null;
+    return (
+        <>
+            <div className="typography-meta font-medium text-foreground break-words">{parsed.data.name}</div>
+            <Field label={t('chat.toolPart.magio.field.file')}>{parsed.data.path}</Field>
+            <Actions />
+        </>
+    );
+};
+
 export const MagioToolOutput: React.FC<{
     envelope: MagioEnvelope;
     part: ToolPart;
@@ -457,7 +844,6 @@ export const MagioToolOutput: React.FC<{
     directory: string;
     isMobile: boolean;
     onShowPopup?: (content: ToolPopupContent) => void;
-    /** The switch to the raw answer; every view ends its actions row with it. */
     rawToggle: React.ReactNode;
 }> = ({ envelope, part, input, directory, isMobile, onShowPopup, rawToggle }) => (
     <RawToggleContext.Provider value={rawToggle}>
@@ -473,6 +859,7 @@ const MagioView: React.FC<{
     isMobile: boolean;
     onShowPopup?: (content: ToolPopupContent) => void;
 }> = ({ envelope, part, input, directory, isMobile, onShowPopup }) => {
+    const { t } = useI18n();
     const { data, action } = envelope;
     const call = readMagioCallInput(input);
     switch (action) {
@@ -485,10 +872,61 @@ const MagioView: React.FC<{
         case 'schedule.list': return <ScheduleListedBody data={data} call={call} directory={directory} isMobile={isMobile} />;
         case 'browser.open': return <PageOpenedBody data={data} />;
         case 'browser.capture': return <ScreenshotBody data={data} part={part} onShowPopup={onShowPopup} />;
+        case 'memory.read': return <MemoryReadBody data={data} directory={directory} isMobile={isMobile} />;
+        case 'memory.delete': return <MemoryDeletedBody directory={directory} isMobile={isMobile} />;
+        case 'knowledge.show': return <KnowledgeTouchedBody call={call} directory={directory} isMobile={isMobile} tab="plans" />;
+        case 'knowledge.delete': return <KnowledgeTouchedBody call={call} directory={directory} isMobile={isMobile} tab={call.kind === 'note' ? 'notes' : call.kind === 'plan' ? 'plans' : 'todos'} />;
+        case 'session.status': return <SessionStatusBody data={data} />;
+        case 'session.messages': return <SessionMessagesBody data={data} />;
+        case 'pr.watch': return <PrWatchedBody data={data} />;
+        case 'wait.start': return <WaitStartedBody data={data} />;
+        case 'wait.list': return <WaitListedBody data={data} />;
+        case 'pr.unwatch':
+        case 'wait.stop':
+        case 'browser.close': return <Actions />;
+        case 'work.name': return <WorkNamedBody data={data} />;
+        case 'file.open': return <FileOpenedBody data={data} />;
+        case 'schedule.run': return <ScheduleRanBody data={data} />;
+        case 'schedule.delete': return <ScheduleDeletedBody call={call} directory={directory} isMobile={isMobile} />;
+        case 'schedule.toggle': return <ScheduledBody data={data} call={call} directory={directory} isMobile={isMobile} />;
+        case 'browser.snapshot': return <BrowserSnapshotBody data={data} />;
+        case 'browser.click': {
+            const parsed = browserClickedSchema.safeParse(data);
+            return parsed.success ? <BrowserElementBody label={t('chat.toolPart.magio.field.clicked')} target={parsed.data.label ?? parsed.data.clicked} url={parsed.data.url} /> : null;
+        }
+        case 'browser.type': {
+            const parsed = browserTypedSchema.safeParse(data);
+            return parsed.success ? <BrowserElementBody label={t('chat.toolPart.magio.field.typedInto')} target={parsed.data.selector} url={parsed.data.url} /> : null;
+        }
+        case 'browser.select': {
+            const parsed = browserSelectedSchema.safeParse(data);
+            return parsed.success ? <BrowserElementBody label={t('chat.toolPart.magio.field.selected')} target={parsed.data.label ?? parsed.data.value} url={parsed.data.url} /> : null;
+        }
+        case 'browser.scroll': return <BrowserScrolledBody data={data} />;
+        case 'browser.back':
+        case 'browser.forward': {
+            const parsed = browserNavigatedSchema.safeParse(data);
+            return parsed.success ? <BrowserElementBody label={t('chat.toolPart.magio.field.page')} target={parsed.data.title || undefined} url={undefined} /> : null;
+        }
+        case 'browser.inspect': return <BrowserInspectedBody data={data} />;
+        case 'workflow.check': return <WorkflowCheckedBody data={data} />;
+        case 'workflow.status': return <WorkflowStatusBody data={data} isMobile={isMobile} />;
+        case 'workflow.result': return <WorkflowResultBody data={data} part={part} isMobile={isMobile} />;
+        case 'workflow.list': return <WorkflowListedBody data={data} />;
+        case 'workflow.stop':
+        case 'workflow.resume': return <WorkflowChangedBody data={data} part={part} isMobile={isMobile} />;
+        case 'workflow.save': return <WorkflowSavedBody data={data} />;
+        case 'browser.resize': {
+            const parsed = browserResizedSchema.safeParse(data);
+            return parsed.success ? <BrowserElementBody label={t('chat.toolPart.magio.field.viewport')} target={viewportText(parsed.data.viewport, t('chat.toolPart.magio.browser.viewportFill'))} url={undefined} /> : null;
+        }
         case 'session.link': return <LinkedBody data={data} />;
+        case 'session.unlink': return <UnlinkedBody data={data} />;
         case 'session.create':
         case 'session.send':
-        case 'session.fork': return <DispatchedBody data={data} />;
+        case 'session.fork':
+        case 'session.markDone':
+        case 'session.track': return <DispatchedBody data={data} />;
         case 'session.moveToWorktree': return <MovedBody data={data} call={call} />;
         case 'memory.save': return <MemorySavedBody data={data} call={call} directory={directory} isMobile={isMobile} />;
         case 'knowledge.save': return <KnowledgeSavedBody data={data} call={call} directory={directory} isMobile={isMobile} />;

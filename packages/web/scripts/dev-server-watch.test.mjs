@@ -3,6 +3,36 @@ import { describe, expect, it } from 'vitest';
 import { createDevServerWatchCommand } from './dev-server-watch.mjs';
 
 describe('createDevServerWatchCommand', () => {
+  it('preserves the injected desktop dev data directory for the HMR server', () => {
+    const command = createDevServerWatchCommand({
+      platform: 'linux', bunExecutable: 'bun',
+      env: {
+        MAGIO_ELECTRON_DEV: '1',
+        MAGIO_DATA_DIR: '/dev-data',
+        MAGIO_ELECTRON_DEV_DATA_DIR: '/dev-data',
+        MAGIO_INJECTED_ENV: 'MAGIO_DATA_DIR,MAGIO_UI_PASSWORD',
+        MAGIO_UI_PASSWORD: 'secret',
+      },
+    });
+    expect(command.spawnOptions.env.MAGIO_DATA_DIR).toBe('/dev-data');
+    expect(command.spawnOptions.env.MAGIO_INJECTED_ENV).toBe('MAGIO_DATA_DIR');
+    expect(command.spawnOptions.env.MAGIO_UI_PASSWORD).toBeUndefined();
+    expect(command.spawnOptions.env.MAGIO_ELECTRON_DEV_DATA_DIR).toBeUndefined();
+  });
+
+  it('retains an explicitly supplied desktop data directory without marking it injected', () => {
+    const command = createDevServerWatchCommand({
+      platform: 'linux', bunExecutable: 'bun',
+      env: {
+        MAGIO_ELECTRON_DEV: '1',
+        MAGIO_DATA_DIR: '/custom',
+        MAGIO_ELECTRON_DEV_DATA_DIR: '/custom',
+      },
+    });
+    expect(command.spawnOptions.env.MAGIO_DATA_DIR).toBe('/custom');
+    expect(command.spawnOptions.env.MAGIO_INJECTED_ENV).toBeUndefined();
+    expect(command.spawnOptions.env.MAGIO_ELECTRON_DEV_DATA_DIR).toBeUndefined();
+  });
   it('uses the package default port and disables relay hosting by default', () => {
     const command = createDevServerWatchCommand({
       platform: 'win32',
@@ -38,7 +68,7 @@ describe('createDevServerWatchCommand', () => {
     })).toThrow(/Invalid MAGIO_PORT/);
   });
 
-  it('preserves the nodemon watcher command outside Windows', () => {
+  it('watches JavaScript and TypeScript server changes outside Windows', () => {
     const command = createDevServerWatchCommand({
       platform: 'linux',
       env: { MAGIO_PORT: '4200' },
@@ -52,7 +82,7 @@ describe('createDevServerWatchCommand', () => {
       '--watch',
       'server',
       '--ext',
-      'js',
+      'js,ts',
       '--exec',
       'bun server/index.js --port 4200',
     ]);

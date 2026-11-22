@@ -13,7 +13,7 @@ declare global {
 
 window.__MAGIO_RUNTIME_APIS__ = createConfiguredWebAPIs();
 
-// Tried again, then reloaded once, when a module fails to load.
+
 void importWithChunkRecovery(() => import('@magio/ui/apps/renderElectronMiniChatApp'))
   .then(({ renderElectronMiniChatApp }) => {
     renderElectronMiniChatApp(window.__MAGIO_RUNTIME_APIS__ ?? createConfiguredWebAPIs());

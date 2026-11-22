@@ -29,29 +29,57 @@ import { ShortcutRecordingDialog, updateShortcutRecordingState } from './Shortcu
 
 const CATEGORIES = ['session', 'models', 'panels', 'navigation', 'application'] as const;
 
+const persistShortcutOverrides = (nextOverrides: Record<string, ShortcutCombo>) => {
+  void updateDesktopSettings({ shortcutOverrides: nextOverrides });
+};
+
+const ResetAllShortcutsButton: React.FC = () => {
+  const { t } = useI18n();
+  const hasOverrides = useUIStore((state) => Object.keys(state.shortcutOverrides).length > 0);
+  const resetAllShortcutOverrides = useUIStore((state) => state.resetAllShortcutOverrides);
+  const { confirm, dialog } = useConfirmDialog();
+  return (
+    <>
+      {hasOverrides ? <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        onClick={() => {
+          void confirm({
+            title: t('settings.magio.keyboardShortcuts.resetAllDialog.title'),
+            message: t('settings.magio.keyboardShortcuts.resetAllDialog.message'),
+            action: t('settings.magio.keyboardShortcuts.resetAllDialog.action'),
+            destructive: true,
+          }).then((confirmed) => {
+            if (!confirmed) return;
+            resetAllShortcutOverrides();
+            persistShortcutOverrides({});
+          });
+        }}
+      >
+        {t('settings.magio.keyboardShortcuts.actions.resetAll')}
+      </Button> : null}
+      {dialog}
+    </>
+  );
+};
+
 export const KeyboardShortcutsSettings: React.FC = () => {
   const { t } = useI18n();
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
   const setShortcutOverride = useUIStore((state) => state.setShortcutOverride);
   const clearShortcutOverride = useUIStore((state) => state.clearShortcutOverride);
-  const resetAllShortcutOverrides = useUIStore((state) => state.resetAllShortcutOverrides);
-  const { confirm: confirmResetAll, dialog: confirmResetAllDialog } = useConfirmDialog();
   const [editingAction, setEditingAction] = React.useState<CustomizableShortcutAction | null>(null);
   const [query, setQuery] = React.useState('');
   const [assignmentFilter, setAssignmentFilter] = React.useState<'all' | 'assigned' | 'unassigned'>('all');
-  // The key filter is the chords typed so far. It applies on every key press.
   const [keyFilterChords, setKeyFilterChords] = React.useState<ShortcutCombo[]>([]);
   const keyFilter = keyFilterChords.length > 0 ? normalizeCombo(keyFilterChords.join(' ')) : null;
   const [recordingKey, setRecordingKey] = React.useState(false);
   const [searchFocused, setSearchFocused] = React.useState(false);
   const capturingKeys = recordingKey && searchFocused;
-  // The second key of a sequence armed before recording dispatches in window
-  // capture, ahead of this field's handlers. Suspending the registry cancels
-  // that pending sequence and keeps recorded keys from running commands.
   React.useEffect(() => (capturingKeys ? shortcutRegistry.suspend() : undefined), [capturingKeys]);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
-  // The OS-level Mini Chat combo lives in the desktop setting, not in
-  // shortcutOverrides; feed it to the recorder as a conflict source.
   const [globalMiniChatCombo, setGlobalMiniChatCombo] = React.useState<ShortcutCombo | null>(null);
   const refreshGlobalMiniChatCombo = React.useCallback(() => {
     void getDesktopMiniChatGlobalShortcut()
@@ -61,8 +89,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
   React.useEffect(() => {
     refreshGlobalMiniChatCombo();
   }, [refreshGlobalMiniChatCombo]);
-  // Same for the OS-level Quake Mode combo: without it as a conflict source,
-  // an in-app action could silently take over the Quake hotkey here.
   const [globalQuakeCombo, setGlobalQuakeCombo] = React.useState<ShortcutCombo | null>(null);
   const refreshGlobalQuakeCombo = React.useCallback(() => {
     void getDesktopQuakeMode()
@@ -74,9 +100,7 @@ export const KeyboardShortcutsSettings: React.FC = () => {
   }, [refreshGlobalQuakeCombo]);
 
   const actions = React.useMemo(() => getCustomizableShortcutActions().filter(isShortcutAvailable), []);
-  const persist = (nextOverrides: Record<string, ShortcutCombo>) => {
-    void updateDesktopSettings({ shortcutOverrides: nextOverrides });
-  };
+  const persist = persistShortcutOverrides;
   const save = (
     actionId: ShortcutActionId,
     combo: ShortcutCombo,
@@ -85,14 +109,10 @@ export const KeyboardShortcutsSettings: React.FC = () => {
     const nextOverrides = { ...shortcutOverrides, [actionId]: combo };
     setShortcutOverride(actionId, combo);
     if (replaceActionId === 'mini_chat_global') {
-      // Releasing the OS-level Mini Chat combo goes through the desktop
-      // setting; the overrides only carried it as a conflict source.
       void setDesktopMiniChatGlobalShortcut(null).then((status) => {
         if (status) setGlobalMiniChatCombo(status.combo);
       });
     } else if (replaceActionId === 'quake_mode_global') {
-      // Same release path for the Quake combo. It is stored as unassigned:
-      // clearing it would bring back the default and take the combo again.
       void setDesktopQuakeModeShortcut(UNASSIGNED_SHORTCUT).then((status) => {
         if (status) setGlobalQuakeCombo(status.combo);
       });
@@ -122,7 +142,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
     return `${formatted}${suffix}`;
   };
 
-  // The desktop global combos join the overrides as conflict sources.
   const recorderOverrides = { ...shortcutOverrides };
   if (globalMiniChatCombo) recorderOverrides.mini_chat_global = globalMiniChatCombo;
   if (globalQuakeCombo) recorderOverrides.quake_mode_global = globalQuakeCombo;
@@ -158,15 +177,15 @@ export const KeyboardShortcutsSettings: React.FC = () => {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1">
+      <div className={cn('mb-6 flex flex-col items-start gap-3 @xl:max-w-[30.25rem]', hasVisibleActions && 'mb-10')}>
+        <div className="relative w-full">
           <Icon
             name="search"
             className="pointer-events-none absolute inset-s-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             aria-hidden
           />
           {keyFilter ? (
-            <kbd className="pointer-events-none absolute inset-s-7 top-1/2 -translate-y-1/2 rounded-md border border-border px-1.5 py-0.5 typography-micro text-foreground">
+            <kbd className="pointer-events-none absolute inset-s-7 top-1/2 -translate-y-1/2 mg-tile-inset rounded-md px-1.5 py-0.5 typography-micro text-foreground">
               {formatShortcutForDisplay(keyFilter)}
             </kbd>
           ) : null}
@@ -179,8 +198,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
             onBlur={() => setSearchFocused(false)}
             onKeyDown={(event) => {
               if (recordingKey) {
-                // While recording, keys build the chord filter. Stopping the
-                // event also keeps Escape from closing the Settings dialog.
                 event.stopPropagation();
                 if (event.nativeEvent.isComposing || event.repeat) return;
                 event.preventDefault();
@@ -218,7 +235,7 @@ export const KeyboardShortcutsSettings: React.FC = () => {
             }}
             placeholder={keyFilter ? '' : t('settings.common.sidebar.searchPlaceholder')}
             aria-label={t('settings.common.sidebar.searchPlaceholder')}
-            className={cn('h-8 typography-meta', keyFilter ? 'ps-24' : 'ps-7', recordingKey ? 'pe-40' : 'pe-16')}
+            className={cn(keyFilter ? 'ps-24' : 'ps-7', recordingKey ? 'pe-40' : 'pe-16')}
           />
           <div className="absolute inset-e-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
             {recordingKey ? (
@@ -251,8 +268,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
               aria-label={t('settings.magio.keyboardShortcuts.findByKey.button')}
               title={t('settings.magio.keyboardShortcuts.findByKey.button')}
               onClick={() => {
-                // Toggling either way clears the search, so a chord or text
-                // search never carries over into the other mode.
                 setQuery('');
                 setKeyFilterChords([]);
                 setRecordingKey((current) => !current);
@@ -263,31 +278,19 @@ export const KeyboardShortcutsSettings: React.FC = () => {
             </Button>
           </div>
         </div>
-        <SettingsChipGroup
-          value={assignmentFilter}
-          aria-label={t('settings.magio.keyboardShortcuts.title')}
-          onChange={setAssignmentFilter}
-          options={[
-            { value: 'all', label: t('settings.magio.keyboardShortcuts.filter.all') },
-            { value: 'assigned', label: t('settings.magio.keyboardShortcuts.filter.assigned') },
-            { value: 'unassigned', label: t('settings.magio.keyboardShortcuts.filter.unassigned') },
-          ]}
-        />
-        <Button type="button" variant="outline" size="xs" className="!font-normal" onClick={() => {
-          void confirmResetAll({
-            title: t('settings.magio.keyboardShortcuts.resetAllDialog.title'),
-            message: t('settings.magio.keyboardShortcuts.resetAllDialog.message'),
-            action: t('settings.magio.keyboardShortcuts.resetAllDialog.action'),
-            destructive: true,
-          }).then((confirmed) => {
-            if (!confirmed) return;
-            resetAllShortcutOverrides();
-            persist({});
-          });
-        }}>
-          {t('settings.magio.keyboardShortcuts.actions.resetAll')}
-        </Button>
-        {confirmResetAllDialog}
+        <div className="flex w-full items-center justify-between gap-3">
+          <SettingsChipGroup
+            value={assignmentFilter}
+            aria-label={t('settings.magio.keyboardShortcuts.title')}
+            onChange={setAssignmentFilter}
+            options={[
+              { value: 'all', label: t('settings.magio.keyboardShortcuts.filter.all') },
+              { value: 'assigned', label: t('settings.magio.keyboardShortcuts.filter.assigned') },
+              { value: 'unassigned', label: t('settings.magio.keyboardShortcuts.filter.unassigned') },
+            ]}
+          />
+          <ResetAllShortcutsButton />
+        </div>
       </div>
       {!hasVisibleActions ? (
         <p className="px-2 py-6 text-center typography-meta text-muted-foreground">
@@ -302,8 +305,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
             key={category}
             settingsItem={isFirstVisible ? 'shortcuts.keyboard-shortcuts' : undefined}
             title={t(`settings.magio.keyboardShortcuts.category.${category}`)}
-            divider={!isFirstVisible}
-            info={isFirstVisible ? t('settings.magio.keyboardShortcuts.tooltip') : undefined}
           >
             <div>
               {categoryActions.map((action) => (
@@ -326,16 +327,6 @@ export const KeyboardShortcutsSettings: React.FC = () => {
                   >
                     {t('settings.magio.keyboardShortcuts.actions.edit')}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="!font-normal"
-                    disabled={shortcutOverrides[action.id] === UNASSIGNED_SHORTCUT}
-                    onClick={() => save(action.id, UNASSIGNED_SHORTCUT)}
-                  >
-                    {t('settings.magio.keyboardShortcuts.actions.clear')}
-                  </Button>
                   {action.id in shortcutOverrides ? (
                     <Button
                       type="button"
@@ -346,7 +337,18 @@ export const KeyboardShortcutsSettings: React.FC = () => {
                     >
                       {t('settings.common.actions.reset')}
                     </Button>
-                  ) : null}
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="!font-normal"
+                      disabled={!isAssigned(action)}
+                      onClick={() => save(action.id, UNASSIGNED_SHORTCUT)}
+                    >
+                      {t('settings.magio.keyboardShortcuts.actions.clear')}
+                    </Button>
+                  )}
                 </SettingsFieldRow>
               ))}
             </div>

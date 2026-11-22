@@ -1,17 +1,10 @@
 import { z } from 'zod';
 
 import type { ToolInput } from '@/lib/opencode/model';
+import { openRouterSpendSelection } from '@/lib/quota/windowKeys';
+import { workflowRunSchema, workflowRunStateSchema } from '@/lib/workflows/model';
+import { waitArgsSchema } from '@/sync/extension-waits';
 
-/**
- * Reading what Magio's own agent tools answered, for the chat to show
- * it in their own words. The tools answer one envelope
- * (`packages/web/server/lib/agent-tool/runtime.js`): `{ schemaVersion, ok,
- * action, data }` on success, `error.message` on failure. Behind Code Mode the
- * envelope is what the `execute` script returned, which is usually that text
- * as is, sometimes the same JSON quoted once more, and sometimes something
- * else the script made of it; anything that is not an envelope reads as
- * `null`, and the row shows its plain output.
- */
 
 const envelopeSchema = z.object({
   ok: z.boolean(),
@@ -39,7 +32,6 @@ const jsonText = z.string().transform((text, context) => {
 export const parseMagioEnvelope = (output: string | undefined): MagioEnvelope | null => {
   const outer = jsonText.safeParse(output?.trim() ?? '');
   if (!outer.success) return null;
-  // The envelope as text, or that text quoted once more.
   const inner = jsonText.safeParse(outer.data);
   const parsed = envelopeSchema.safeParse(inner.success ? inner.data : outer.data);
   if (!parsed.success) return null;
@@ -53,15 +45,16 @@ export const parseMagioEnvelope = (output: string | undefined): MagioEnvelope | 
 
 const text = z.string().trim().min(1).optional().catch(undefined);
 
-export const linkedSchema = z.object({
-  linked: z.object({
-    id: text,
-    number: z.number().optional().catch(undefined),
-    title: text,
-    url: z.string().url(),
-    kind: text,
-  }),
+const linkedEntrySchema = z.object({
+  id: text,
+  number: z.number().optional().catch(undefined),
+  title: text,
+  url: z.string().url(),
+  kind: text,
 });
+
+export const linkedSchema = z.object({ linked: linkedEntrySchema });
+export const unlinkedSchema = z.object({ unlinked: z.array(linkedEntrySchema).min(1) });
 
 export const dispatchedSchema = z.object({
   sessionId: z.string().min(1),
@@ -84,7 +77,6 @@ export const memorySavedSchema = z.object({
     scope: z.enum(['global', 'project']).optional().catch(undefined),
   }),
   replaced: z.boolean().optional().catch(undefined),
-  // Stored, but held back from future sessions.
   warning: text,
 });
 
@@ -92,7 +84,6 @@ export const knowledgeSavedSchema = z.object({
   todo: z.object({ text: text, completed: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
   note: z.object({ body: text }).optional().catch(undefined),
   plan: z.object({ title: text, path: text }).optional().catch(undefined),
-  // A plan saved without its steps checklist.
   warning: text,
 }).refine((saved) => Boolean(saved.todo?.text || saved.note?.body || saved.plan?.path), 'nothing to show');
 
@@ -123,9 +114,9 @@ export const sessionsListedSchema = z.object({
     id: z.string().min(1),
     title: text,
     parentID: text,
-    time: z.object({ updated: z.number().optional().catch(undefined) }).optional().catch(undefined),
+    directory: text,
     location: z.object({ directory: text }).optional().catch(undefined),
-  })),
+  }).transform(({ location, ...session }) => ({ ...session, directory: session.directory ?? location?.directory }))),
 });
 
 const modelRefSchema = z.object({ providerID: z.string(), modelID: z.string() });
@@ -141,7 +132,6 @@ export const modelPreferencesSchema = z.object({
 export const modelsFoundSchema = z.object({
   models: z.array(z.object({ id: z.string().min(1), name: text, provider: text })),
   total: z.number().optional().catch(undefined),
-  // Where the next page starts; null on the last page.
   next: z.number().nullable().optional().catch(undefined),
 });
 
@@ -152,7 +142,6 @@ export const memoriesListedSchema = z.object({
     type: z.enum(['fact', 'preference', 'reference']).optional().catch(undefined),
     scope: z.enum(['global', 'project']).optional().catch(undefined),
   })),
-  // A scope that failed to load: its entries are missing from the list.
   globalUnavailable: z.boolean().optional().catch(undefined),
   projectUnavailable: z.boolean().optional().catch(undefined),
 });
@@ -186,6 +175,11 @@ const windowSchema = z.object({
   resetAt: z.number().nullable().catch(null),
   resetAtFormatted: z.string().nullable().optional().catch(null),
   resetAfterFormatted: z.string().nullable().optional().catch(null),
+  valueLabel: z.string().nullable().optional().catch(undefined),
+  value: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('requests'), count: z.number().finite().nonnegative() }),
+    z.object({ kind: z.literal('spend'), spent: z.number().finite().nonnegative().nullable(), limit: z.number().finite().positive().nullable() }),
+  ]).optional().catch(undefined),
 }).passthrough();
 
 export const usageSchema = z.object({
@@ -201,26 +195,175 @@ export const usageSchema = z.object({
 type UsageProviderRow = z.infer<typeof usageSchema>['providers'][number];
 type UsageWindowRow = z.infer<typeof windowSchema>;
 
-/**
- * The window of a provider that is closest to its limit: the one a person
- * glancing at the row needs. Windows without a share (a credit balance) are
- * skipped; a provider with none of them has nothing to draw.
- */
 export const tightestWindow = (provider: UsageProviderRow): { key: string; window: UsageWindowRow } | null => {
   let best: { key: string; window: UsageWindowRow } | null = null;
-  for (const [key, window] of Object.entries(provider.usage?.windows ?? {})) {
+  const windows = provider.usage?.windows ?? {};
+  for (const [key, window] of Object.entries(windows)) {
     if (window.usedPercent === null) continue;
     if (!best || window.usedPercent > (best.window.usedPercent ?? -1)) best = { key, window };
   }
-  return best;
+  if (best) return best;
+  const openRouter = openRouterSpendSelection(provider.providerId, windows);
+  if (!openRouter) return null;
+  const key = openRouter.capKeys[0] ?? openRouter.fallbackKey;
+  return { key, window: windows[key] };
 };
+
+export const memoryReadSchema = z.object({
+  memory: z.object({
+    title: text,
+    body: text,
+    type: z.enum(['fact', 'preference', 'reference']).optional().catch(undefined),
+    scope: z.enum(['global', 'project']).optional().catch(undefined),
+  }),
+});
+
+const deletedSchema = z.object({ deleted: z.literal(true) });
+const knowledgeShownSchema = z.object({ planId: z.string(), shown: z.literal(true) });
+
+export const sessionStatusSchema = z.object({
+  sessionId: z.string().min(1),
+  directory: text,
+  sessionStatus: z.object({ type: z.enum(['idle', 'busy', 'waiting']) }),
+});
+
+export const sessionMessagesSchema = z.object({
+  sessionId: z.string().min(1),
+  directory: text,
+  messages: z.array(z.object({
+    id: z.string(),
+    role: z.enum(['user', 'assistant']),
+    createdAt: z.number().nullable().catch(null),
+    model: z.string().nullable().catch(null),
+    text: z.string(),
+  })),
+});
+
+export const prWatchedSchema = z.object({
+  watching: z.object({
+    url: z.string().url(),
+    number: z.number().nullable().optional().catch(undefined),
+    title: z.string().optional().catch(undefined),
+    status: z.enum(['waking', 'unknown', 'pending', 'passed', 'failed', 'open']).optional().catch(undefined),
+  }),
+});
+
+const waitEntrySchema = z.object({
+  waitId: z.string().min(1),
+  source: z.string().min(1),
+  extension: z.string().nullable().optional().catch(undefined),
+  title: z.string().min(1),
+  label: z.string().nullable().optional().catch(undefined),
+  args: waitArgsSchema.optional().catch(undefined),
+  status: z.enum(['waiting', 'waking']).optional().catch(undefined),
+});
+export type WaitEntry = z.infer<typeof waitEntrySchema>;
+
+export const waitStartedSchema = z.union([prWatchedSchema, z.object({ waiting: waitEntrySchema })]);
+
+export const waitListedSchema = z.object({
+  waiting: z.array(waitEntrySchema),
+  sources: z.array(z.object({
+    source: z.string().min(1),
+    extension: z.string().nullable().optional().catch(undefined),
+    title: z.string().min(1),
+  })),
+});
+
+const waitStoppedSchema = z.object({ stopped: z.number() });
+
+const prUnwatchedSchema = z.object({ watching: z.union([z.literal(false), z.array(z.unknown())]), stopped: z.boolean() });
+
+export const workNamedSchema = z.object({
+  title: text,
+  named: z.boolean(),
+  reason: text,
+  branch: text,
+});
+
+export const fileOpenedSchema = z.object({ path: z.string().trim().min(1), opened: z.literal(true) });
+
+export const scheduleRanSchema = z.object({
+  task: scheduledTaskSchema,
+  sessionId: z.string().min(1),
+  directory: text,
+  persistError: text,
+});
+
+const scheduleDeletedSchema = z.object({ deleted: z.literal(true), tasks: z.array(z.unknown()) });
+
+const pageSchema = z.object({ url: z.string().url().optional().catch(undefined) });
+
+export const browserSnapshotSchema = pageSchema.extend({
+  title: text,
+  elements: z.array(z.unknown()).catch([]),
+  viewport: z.object({ width: z.number().nullable(), height: z.number().nullable() }).optional().catch(undefined),
+  consoleProblems: z.array(z.object({ level: z.string(), message: z.string() })).optional().catch(undefined),
+});
+
+export const browserClickedSchema = pageSchema.extend({ clicked: text, label: text });
+export const browserTypedSchema = pageSchema.extend({ selector: z.string().min(1) });
+export const browserSelectedSchema = pageSchema.extend({ selector: z.string().min(1), label: text, value: z.string().optional().catch(undefined) });
+export const browserScrolledSchema = z.object({
+  scrollY: z.number(),
+  maxScrollY: z.number(),
+  atTop: z.boolean().optional().catch(undefined),
+  atBottom: z.boolean().optional().catch(undefined),
+});
+export const browserNavigatedSchema = z.object({ title: z.string(), settled: z.boolean().optional().catch(undefined) });
+export const browserInspectedSchema = z.object({
+  selector: z.string().min(1),
+  tag: text,
+  label: text,
+  styles: z.record(z.string(), z.string()).catch({}),
+});
+export const browserResizedSchema = z.object({
+  viewport: z.object({ width: z.number().nullable(), height: z.number().nullable() }),
+});
+const browserClosedSchema = z.object({ closed: z.literal(true) });
+
+export const workflowCheckedSchema = z.object({
+  name: z.string(),
+  description: text,
+  phases: z.array(z.string()).catch([]),
+});
+
+export const workflowListedSchema = z.object({
+  workflows: z.array(z.object({ name: z.string(), description: text, error: text })).catch([]),
+  runs: z.array(z.object({ runId: z.string(), name: z.string(), state: workflowRunStateSchema.optional().catch(undefined) })).catch([]),
+});
+
+export const workflowResultSchema = z.union([
+  z.object({ runId: z.string(), agent: z.object({ label: z.string(), state: z.string(), result: z.json().optional().catch(undefined), error: text }) }),
+  z.object({ runId: z.string(), state: workflowRunStateSchema, result: z.json().optional().catch(undefined), error: text }),
+]);
+
+export const workflowStoppedSchema = z.object({ runId: z.string(), state: z.string(), reused: z.number().optional().catch(undefined) });
+export const workflowSavedSchema = z.object({ name: z.string(), path: z.string() });
+
+export const leadBriefReadSchema = z.object({ brief: z.string(), limit: z.number(), empty: z.boolean().catch(false), file: text });
+export const leadBriefSavedSchema = z.object({ saved: z.literal(true), length: z.number(), limit: z.number(), file: text });
+
+export const leadDigestSavedSchema = z.object({
+  saved: z.literal(true),
+  digest: z.object({
+    needsYou: z.array(z.object({ question: z.string(), options: z.array(z.string()).catch([]), recommended: text })),
+    now: z.array(z.string()),
+    news: z.array(z.string()),
+    suggestions: z.array(z.string()),
+  }).refine((digest) => digest.needsYou.length + digest.now.length + digest.news.length + digest.suggestions.length > 0),
+  droppedFromSuggestions: z.array(z.string()).catch([]),
+});
 
 const VIEW_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
   ['session.link', linkedSchema],
+  ['session.unlink', unlinkedSchema],
   ['session.create', dispatchedSchema],
   ['session.send', dispatchedSchema],
   ['session.fork', dispatchedSchema],
   ['session.moveToWorktree', movedSchema],
+  ['session.markDone', dispatchedSchema],
+  ['session.track', dispatchedSchema],
   ['memory.save', memorySavedSchema],
   ['knowledge.save', knowledgeSavedSchema],
   ['schedule.create', scheduledSchema],
@@ -236,19 +379,111 @@ const VIEW_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>(
   ['schedule.list', scheduleListedSchema],
   ['browser.open', pageOpenedSchema],
   ['browser.capture', screenshotSchema],
+  ['memory.read', memoryReadSchema],
+  ['memory.delete', deletedSchema],
+  ['knowledge.show', knowledgeShownSchema],
+  ['knowledge.delete', deletedSchema],
+  ['session.status', sessionStatusSchema],
+  ['session.messages', sessionMessagesSchema],
+  ['pr.watch', prWatchedSchema],
+  ['pr.unwatch', prUnwatchedSchema],
+  ['wait.start', waitStartedSchema],
+  ['wait.list', waitListedSchema],
+  ['wait.stop', waitStoppedSchema],
+  ['work.name', workNamedSchema],
+  ['file.open', fileOpenedSchema],
+  ['schedule.run', scheduleRanSchema],
+  ['schedule.delete', scheduleDeletedSchema],
+  ['schedule.toggle', scheduledSchema],
+  ['browser.snapshot', browserSnapshotSchema],
+  ['browser.click', browserClickedSchema],
+  ['browser.type', browserTypedSchema],
+  ['browser.select', browserSelectedSchema],
+  ['browser.scroll', browserScrolledSchema],
+  ['browser.back', browserNavigatedSchema],
+  ['browser.forward', browserNavigatedSchema],
+  ['browser.inspect', browserInspectedSchema],
+  ['browser.resize', browserResizedSchema],
+  ['browser.close', browserClosedSchema],
+  ['workflow.check', workflowCheckedSchema],
+  ['workflow.status', workflowRunSchema],
+  ['workflow.result', workflowResultSchema],
+  ['workflow.list', workflowListedSchema],
+  ['workflow.stop', workflowStoppedSchema],
+  ['workflow.resume', workflowStoppedSchema],
+  ['workflow.save', workflowSavedSchema],
+  ['lead.brief', z.union([leadBriefSavedSchema, leadBriefReadSchema])],
+  ['lead.digest', leadDigestSavedSchema],
 ]);
 
-/**
- * Whether the chat has a view of its own for this answer: a successful action
- * it knows, with the data that view reads. Anything else keeps the plain
- * output, so a changed answer never leaves the row empty.
- */
 export const hasMagioView = (envelope: MagioEnvelope): boolean => {
   if (!envelope.ok) return false;
   const schema = VIEW_SCHEMAS.get(envelope.action);
   return schema ? schema.safeParse(envelope.data).success : false;
 };
-/** The verb key of each Magio tool action, for the row's subtitle once the action succeeded. */
+const secretRunSchema = z.object({
+  answer: z.union([
+    z.object({
+      status: z.literal('ran'),
+      outcome: z.enum(['exited', 'timeout', 'killed', 'not-started']).catch('killed'),
+      exitCode: z.number().int().nullable().catch(null),
+    }),
+    z.object({ status: z.literal('declined') }),
+    z.object({ answered: z.literal(false) }),
+  ]),
+  stdout: z.string().optional().catch(undefined),
+  stderr: z.string().optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
+  notSaved: z.array(z.string()).optional().catch(undefined),
+});
+
+type SecretRunVerbKey =
+  | 'chat.toolPart.magio.action.secretRun'
+  | 'chat.toolPart.magio.action.secretRunFailed'
+  | 'chat.toolPart.magio.action.secretRunTimedOut'
+  | 'chat.toolPart.magio.action.secretRunNotStarted'
+  | 'chat.toolPart.magio.action.secretRunStopped'
+  | 'chat.toolPart.magio.action.secretRunDeclined'
+  | 'chat.toolPart.magio.action.secretRunNotRun'
+  | 'chat.toolPart.magio.action.secretRequestSaved'
+  | 'chat.toolPart.magio.action.secretRequestDeclined'
+  | 'chat.toolPart.magio.action.secretRequestNotGiven';
+
+const secretRequestSchema = z.object({
+  answer: z.union([
+    z.object({ status: z.literal('saved'), file: z.string().optional().catch(undefined) }),
+    z.object({ status: z.literal('declined') }),
+    z.object({ answered: z.literal(false) }),
+  ]),
+});
+
+export const secretRowView = (
+  envelope: Pick<MagioEnvelope, 'ok' | 'action'> & { data?: unknown } | null,
+): { key: SecretRunVerbKey; code?: number; output?: string; file?: string; notSaved?: string[] } | null => {
+  if (envelope?.ok !== true) return null;
+  if (envelope.action === 'secret.request') {
+    const request = secretRequestSchema.safeParse(envelope.data);
+    if (!request.success) return null;
+    const { answer } = request.data;
+    if ('answered' in answer) return { key: 'chat.toolPart.magio.action.secretRequestNotGiven' };
+    if (answer.status === 'declined') return { key: 'chat.toolPart.magio.action.secretRequestDeclined' };
+    return { key: 'chat.toolPart.magio.action.secretRequestSaved', file: answer.file };
+  }
+  if (envelope.action !== 'secret.run') return null;
+  const parsed = secretRunSchema.safeParse(envelope.data);
+  if (!parsed.success) return null;
+  const { answer, stdout = '', stderr = '', error = '', notSaved = [] } = parsed.data;
+  const output = [stdout, stderr, error].map((part) => part.trimEnd()).filter(Boolean).join('\n');
+  if ('answered' in answer) return { key: 'chat.toolPart.magio.action.secretRunNotRun', output };
+  if (answer.status === 'declined') return { key: 'chat.toolPart.magio.action.secretRunDeclined', output };
+  const saveFailed = notSaved.length > 0 ? { notSaved } : {};
+  if (answer.outcome === 'timeout') return { key: 'chat.toolPart.magio.action.secretRunTimedOut', output, ...saveFailed };
+  if (answer.outcome === 'not-started') return { key: 'chat.toolPart.magio.action.secretRunNotStarted', output, ...saveFailed };
+  if (answer.outcome === 'killed' || answer.exitCode === null) return { key: 'chat.toolPart.magio.action.secretRunStopped', output, ...saveFailed };
+  if (answer.exitCode !== 0) return { key: 'chat.toolPart.magio.action.secretRunFailed', code: answer.exitCode, output, ...saveFailed };
+  return { key: 'chat.toolPart.magio.action.secretRun', output, ...saveFailed };
+};
+
 export const MAGIO_ACTION_VERB_KEYS = {
   'projects.list': 'chat.toolPart.magio.action.projectsList',
   'models.list': 'chat.toolPart.magio.action.modelsList',
@@ -261,8 +496,14 @@ export const MAGIO_ACTION_VERB_KEYS = {
   'session.messages': 'chat.toolPart.magio.action.sessionMessages',
   'session.moveToWorktree': 'chat.toolPart.magio.action.sessionMoveToWorktree',
   'session.link': 'chat.toolPart.magio.action.sessionLink',
+  'session.unlink': 'chat.toolPart.magio.action.sessionUnlink',
+  'session.markDone': 'chat.toolPart.magio.action.sessionMarkDone',
+  'session.track': 'chat.toolPart.magio.action.sessionTrack',
   'pr.watch': 'chat.toolPart.magio.action.prWatch',
   'pr.unwatch': 'chat.toolPart.magio.action.prUnwatch',
+  'wait.list': 'chat.toolPart.magio.action.waitList',
+  'wait.start': 'chat.toolPart.magio.action.waitStart',
+  'wait.stop': 'chat.toolPart.magio.action.waitStop',
   'work.name': 'chat.toolPart.magio.action.workName',
   'file.open': 'chat.toolPart.magio.action.fileOpen',
   'schedule.list': 'chat.toolPart.magio.action.scheduleList',
@@ -296,6 +537,7 @@ export const MAGIO_ACTION_VERB_KEYS = {
   'image.generate': 'chat.toolPart.magio.action.imageGenerate',
   'render.page': 'chat.toolPart.magio.action.renderPage',
   'secret.request': 'chat.toolPart.magio.action.secretRequest',
+  'secret.forget': 'chat.toolPart.magio.action.secretForget',
   'workflow.check': 'chat.toolPart.magio.action.workflowCheck',
   'workflow.run': 'chat.toolPart.magio.action.workflowRun',
   'workflow.status': 'chat.toolPart.magio.action.workflowStatus',
@@ -304,20 +546,42 @@ export const MAGIO_ACTION_VERB_KEYS = {
   'workflow.resume': 'chat.toolPart.magio.action.workflowResume',
   'workflow.save': 'chat.toolPart.magio.action.workflowSave',
   'workflow.list': 'chat.toolPart.magio.action.workflowList',
+  'lead.digest': 'chat.toolPart.magio.action.leadDigest',
 } as const;
 
 const VERB_KEYS = new Map(Object.entries(MAGIO_ACTION_VERB_KEYS));
 
-/** The verb key of an action, or `undefined` for one without a verb. */
-export const magioVerbKey = (action: string | undefined) => (action ? VERB_KEYS.get(action) : undefined);
+export const magioVerbKey = (envelope: { action: string; data?: unknown } | null | undefined, input: ToolInput | undefined) => {
+  if (envelope?.action === 'lead.brief') return leadBriefVerbKey(envelope.data, input);
+  return envelope ? VERB_KEYS.get(envelope.action) : undefined;
+};
 
-/** What the views read from a call's input, inside `parameters` or beside `action`, as the plugin reads it. */
+export const isLeadToolAction = (action: string) => action === 'lead.brief' || action === 'lead.digest';
+
+const briefEditSchema = z.object({ find: z.string(), replace: z.string() });
+const briefEditsSchema = z.union([z.array(briefEditSchema), jsonText.pipe(z.array(briefEditSchema))]).optional().catch(undefined);
+const leadBriefFields = z.object({ brief: text, edits: briefEditsSchema });
+const leadBriefCallSchema = leadBriefFields.extend({ parameters: leadBriefFields.optional().catch(undefined) }).catch({});
+
+export const readLeadBriefCall = (input: ToolInput | undefined) => {
+  const parsed = leadBriefCallSchema.parse(input ?? {});
+  return { brief: parsed.parameters?.brief ?? parsed.brief, edits: parsed.parameters?.edits ?? parsed.edits ?? [] };
+};
+
+const leadBriefVerbKey = (data: unknown, input: ToolInput | undefined) => {
+  if (leadBriefSavedSchema.safeParse(data).success) return 'chat.toolPart.magio.action.leadBriefSave';
+  if (leadBriefReadSchema.safeParse(data).success) return 'chat.toolPart.magio.action.leadBriefRead';
+  const call = readLeadBriefCall(input);
+  return call.brief || call.edits.length > 0 ? 'chat.toolPart.magio.action.leadBriefSave' : 'chat.toolPart.magio.action.leadBrief';
+};
+
 const callFields = z.object({
   projectId: text,
   directory: text,
   title: text,
   body: text,
   carry: z.array(z.string()).optional().catch(undefined),
+  kind: z.enum(['note', 'todo', 'plan']).optional().catch(undefined),
 });
 const callInputSchema = callFields.extend({ parameters: callFields.optional().catch(undefined) }).catch({});
 
@@ -331,5 +595,6 @@ export const readMagioCallInput = (input: ToolInput | undefined): MagioCallInput
     title: parsed.parameters?.title ?? parsed.title,
     body: parsed.parameters?.body ?? parsed.body,
     carry: parsed.parameters?.carry ?? parsed.carry,
+    kind: parsed.parameters?.kind ?? parsed.kind,
   };
 };

@@ -1,6 +1,5 @@
 import { GUEST_SCROLLBAR_CSS } from '../scrollbar-style.ts';
 
-/** Host CSS variable → `--mg-*` alias written by `theme.ts`. */
 const OC_ALIAS = {
   'surface-background': 'bg',
   'surface-elevated': 'elevated',
@@ -52,7 +51,6 @@ const errorText = v('error-text', 'inherit');
 const font = v('font-sans', 'inherit');
 const mono = v('font-mono', 'monospace');
 const radius = v('radius', '9px');
-/** The app's controls round a step below the host radius: 7px against its 9px. */
 const controlRadius = `calc(${radius} - 2px)`;
 const smallRadius = `calc(${radius} - 4px)`;
 
@@ -60,24 +58,8 @@ const mix = (color: string, pct: number, base = 'transparent'): string => (
   `color-mix(in srgb, ${color} ${pct}%, ${base})`
 );
 
-/** Keyboard focus draws no ring, like the app: the focused control takes the hover fill. */
 const focusFill = `background-image: linear-gradient(${hover}, ${hover});`;
 
-/**
- * The app's `mg-field`, `mg-raised` and `mg-raised-button` light. Theme-dependent
- * parts live in custom properties on the root, which `applyHostReady` marks with
- * `data-mg-theme`: light themes press a field in and give a raised control the
- * canvas colour; dark themes give fields, controls and tinted buttons one lit
- * top line and one short shadow, and wash a field halfway toward the page so it
- * sits a tone below the buttons beside it. Without the attribute (a preview
- * outside the host) the light form applies.
- *
- * Buttons, triggers, tabs and popups keep a 1px border in their geometry so a
- * tinted variant, whose border is coloured, has the same size. Their hairline
- * is that border: an inset ring would paint inside it, 1px in from the edge,
- * with a strip of fill around it. Fields have no border and keep the ring.
- */
-// Half a pixel at rest; a focused or invalid field takes a full one.
 const field = (edge: string, width = '0.5px'): string => `box-shadow: inset 0 0 0 ${width} ${edge}, var(--mg-sdk-field-lift);`;
 const raised = 'border-color: var(--mg-sdk-edge); box-shadow: var(--mg-sdk-raised-lift);';
 const litButton = 'box-shadow: var(--mg-sdk-lit);';
@@ -111,11 +93,8 @@ const tone = (name: 'success' | 'warning' | 'error' | 'info'): string => {
 .mg-sdk[data-tone="${name}"], .mg-sdk [data-tone="${name}"] { --mg-sdk-tone: ${color}; --mg-sdk-tone-text: ${v(`${name}-text`, 'inherit')}; }`;
 };
 
-/**
- * Geometry: display, sizes, spacing, type scale, positioning. It ships inside
- * each extension's bundle and changes only when the author rebuilds, so a
- * layout built around these sizes never shifts under an installed extension.
- */
+export const len = (px: number): string => `calc(${px}rem / 14)`;
+
 const UI_SIZE_CSS = `
 .mg-sdk { box-sizing: border-box; font-size: 0.875rem; line-height: 1.45; }
 .mg-sdk *, .mg-sdk *::before, .mg-sdk *::after { box-sizing: border-box; }
@@ -124,105 +103,108 @@ const UI_SIZE_CSS = `
 :where(.mg-sdk) :where(button), :where(button.mg-sdk) { cursor: pointer; background: none; border: 0; padding: 0; }
 .mg-sdk button:disabled, button.mg-sdk:disabled, .mg-sdk[aria-disabled="true"], .mg-sdk [aria-disabled="true"] { opacity: .5; pointer-events: none; }
 
-.mg-sdk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid transparent; font-size: 0.875rem; font-weight: 500; line-height: 1; white-space: nowrap; }
-.mg-sdk-btn[data-size="sm"] { gap: 6px; height: 28px; padding: 0 10px; font-size: 0.8125rem; }
-.mg-sdk-btn[data-size="xs"] { gap: 4px; height: 24px; padding: 0 8px; font-size: 0.75rem; }
+.mg-sdk-btn { display: inline-flex; align-items: center; justify-content: center; gap: ${len(8)}; height: ${len(32)}; padding: 0 ${len(12)}; border: 1px solid transparent; font-size: 0.875rem; font-weight: 500; line-height: 1; white-space: nowrap; }
+.mg-sdk-btn[data-size="sm"] { gap: ${len(6)}; height: ${len(28)}; padding: 0 ${len(10)}; font-size: 0.8125rem; }
+.mg-sdk-btn[data-size="xs"] { gap: ${len(4)}; height: ${len(24)}; padding: 0 ${len(8)}; font-size: 0.75rem; }
 .mg-sdk-btn[data-loading="true"] { opacity: .5; pointer-events: none; }
-.mg-sdk-btn > .mg-sdk-spinner-ring { width: 14px; height: 14px; }
+.mg-sdk-btn > .mg-sdk-spinner-ring { width: ${len(14)}; height: ${len(14)}; }
 
-.mg-sdk-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mg-sdk-field { display: flex; flex-direction: column; gap: ${len(4)}; min-width: 0; }
 .mg-sdk-field-label { font-size: 0.8125rem; font-weight: 500; }
 .mg-sdk-field-note { font-size: 0.75rem; }
-.mg-sdk-input { display: block; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 0; font-size: 0.875rem; line-height: 1.45; appearance: none; }
-textarea.mg-sdk-input { height: auto; padding: 8px 10px; resize: vertical; }
+.mg-sdk-input { display: block; width: 100%; min-width: 0; height: ${len(32)}; padding: 0 ${len(10)}; border: 0; font-size: 0.875rem; line-height: 1.45; appearance: none; }
+textarea.mg-sdk-input { height: auto; padding: ${len(8)} ${len(10)}; resize: vertical; }
 
 .mg-sdk-search { position: relative; min-width: 0; }
-.mg-sdk-search .mg-sdk-input { padding-left: 34px; padding-right: 34px; }
-.mg-sdk-search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; }
-.mg-sdk-search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; align-items: center; justify-content: center; width: 24px; height: 24px; }
+.mg-sdk-search .mg-sdk-input { padding-left: ${len(34)}; padding-right: ${len(34)}; }
+.mg-sdk-search-icon { position: absolute; left: ${len(11)}; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.mg-sdk-search-clear { position: absolute; right: ${len(6)}; top: 50%; transform: translateY(-50%); display: none; align-items: center; justify-content: center; width: ${len(24)}; height: ${len(24)}; }
 .mg-sdk-search[data-active="true"] .mg-sdk-search-clear { display: inline-flex; }
 
-.mg-sdk-select { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mg-sdk-trigger { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; width: auto; max-width: 100%; min-width: 0; height: 28px; padding: 0 10px; border: 1px solid transparent; font-size: 0.8125rem; text-align: left; }
+.mg-sdk-select { position: relative; display: flex; flex-direction: column; gap: ${len(4)}; min-width: 0; }
+.mg-sdk-trigger { display: inline-flex; align-items: center; gap: ${len(6)}; align-self: flex-start; width: auto; max-width: 100%; min-width: 0; height: ${len(28)}; padding: 0 ${len(10)}; border: 1px solid transparent; font-size: 0.8125rem; text-align: left; }
 .mg-sdk-trigger-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-sdk-trigger-chevron { flex: 0 0 auto; }
-.mg-sdk-popup { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 2px; min-width: 160px; max-width: calc(100vw - 16px); max-height: min(320px, calc(100vh - 16px)); overflow: auto; padding: 4px; border: 1px solid transparent; }
-.mg-sdk-popup-search { flex: 0 0 auto; padding: 2px 2px 4px; }
-.mg-sdk-popup-search .mg-sdk-input { height: 28px; font-size: 0.8125rem; }
-.mg-sdk-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; font-size: 0.8125rem; text-align: left; }
+.mg-sdk-popup { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: ${len(2)}; min-width: ${len(160)}; max-width: calc(100vw - ${len(16)}); max-height: min(${len(320)}, calc(100vh - ${len(16)})); overflow: auto; padding: ${len(4)}; border: 1px solid transparent; }
+.mg-sdk-popup-search { flex: 0 0 auto; padding: ${len(2)} ${len(2)} ${len(4)}; }
+.mg-sdk-popup-search .mg-sdk-input { height: ${len(28)}; font-size: 0.8125rem; }
+.mg-sdk-option { display: flex; align-items: center; gap: ${len(8)}; width: 100%; padding: ${len(6)} ${len(8)}; font-size: 0.8125rem; text-align: left; }
 .mg-sdk-option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-sdk-option-hint { flex: 0 0 auto; font-size: 0.75rem; }
-.mg-sdk-option-check { flex: 0 0 auto; display: inline-flex; width: 14px; visibility: hidden; }
+.mg-sdk-option-check { flex: 0 0 auto; display: inline-flex; width: ${len(14)}; visibility: hidden; }
 .mg-sdk-option[aria-selected="true"] > .mg-sdk-option-check { visibility: visible; }
-.mg-sdk-popup-empty { padding: 8px; font-size: 0.8125rem; }
+.mg-sdk-popup-empty { padding: ${len(8)}; font-size: 0.8125rem; }
 
-.mg-sdk-check { display: inline-flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; }
-.mg-sdk-check-box { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: 3px; border: 1px solid transparent; }
+.mg-sdk-check { display: inline-flex; align-items: flex-start; gap: ${len(8)}; width: 100%; text-align: left; }
+.mg-sdk-check-box { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: ${len(14)}; height: ${len(14)}; margin-top: ${len(3)}; border: 1px solid transparent; }
 .mg-sdk-check-box > svg { display: none; }
 .mg-sdk-check[aria-checked="true"] .mg-sdk-check-box > svg { display: block; }
-.mg-sdk-check-thumb { flex: 0 0 auto; position: relative; width: 36px; height: 20px; }
-.mg-sdk-check-thumb::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; }
+.mg-sdk-check-thumb { flex: 0 0 auto; position: relative; width: ${len(36)}; height: ${len(20)}; --mg-sdk-thumb-travel: ${len(16)}; }
+.mg-sdk-check-thumb::after { content: ""; position: absolute; top: ${len(2)}; left: ${len(2)}; width: ${len(16)}; height: ${len(16)}; }
 .mg-sdk-check-text { display: flex; flex-direction: column; min-width: 0; }
 .mg-sdk-check-label { font-size: 0.875rem; }
 .mg-sdk-check-desc { font-size: 0.75rem; }
 
-.mg-sdk-tabs { display: inline-flex; gap: 2px; padding: 2px; max-width: 100%; overflow: auto; }
-.mg-sdk-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid transparent; font-size: 0.8125rem; font-weight: 500; white-space: nowrap; }
+.mg-sdk-tabs { display: inline-flex; gap: ${len(2)}; padding: ${len(2)}; max-width: 100%; overflow: auto; }
+.mg-sdk-tab { display: inline-flex; align-items: center; gap: ${len(6)}; height: ${len(28)}; padding: 0 ${len(10)}; border: 1px solid transparent; font-size: 0.8125rem; font-weight: 500; white-space: nowrap; }
 .mg-sdk-tab-count { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 
-.mg-sdk-badge { display: inline-flex; align-items: center; padding: 1px 6px; font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; }
+.mg-sdk-badge { display: inline-flex; align-items: center; padding: ${len(1)} ${len(6)}; font-size: ${len(11)}; font-weight: 500; line-height: ${len(16)}; white-space: nowrap; }
 
 .mg-sdk-list { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.mg-sdk-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; }
-.mg-sdk-row-lead { flex: 0 0 auto; width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; }
+.mg-sdk-row { display: flex; align-items: center; gap: ${len(8)}; width: 100%; padding: ${len(6)} ${len(8)}; text-align: left; }
+.mg-sdk-row-lead { flex: 0 0 auto; width: ${len(64)}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; }
 .mg-sdk-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .mg-sdk-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mg-sdk-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; }
 .mg-sdk-row-meta { flex: 0 0 auto; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.mg-sdk-list-empty { padding: 16px 8px; text-align: center; font-size: 0.8125rem; }
+.mg-sdk-list-empty { padding: ${len(16)} ${len(8)}; text-align: center; font-size: 0.8125rem; }
 
-.mg-sdk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 40px 16px; text-align: center; }
+.mg-sdk-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: ${len(4)}; padding: ${len(40)} ${len(16)}; text-align: center; }
 .mg-sdk-empty-title { margin: 0; font-size: 0.8125rem; font-weight: 600; }
 .mg-sdk-empty-body { margin: 0; max-width: 32rem; font-size: 0.8125rem; }
-.mg-sdk-empty-action { margin-top: 12px; }
+.mg-sdk-empty-action { margin-top: ${len(12)}; }
 
 @keyframes mg-sdk-spin { to { transform: rotate(360deg); } }
-.mg-sdk-spinner { display: inline-flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
-.mg-sdk-spinner-ring { width: 16px; height: 16px; border: 2px solid transparent; animation: mg-sdk-spin .8s linear infinite; }
-.mg-sdk-spinner[data-size="sm"] .mg-sdk-spinner-ring { width: 12px; height: 12px; }
+.mg-sdk-spinner { display: inline-flex; align-items: center; gap: ${len(8)}; font-size: 0.8125rem; }
+.mg-sdk-spinner-ring { width: ${len(16)}; height: ${len(16)}; border: 2px solid transparent; animation: mg-sdk-spin .8s linear infinite; }
+.mg-sdk-spinner[data-size="sm"] .mg-sdk-spinner-ring { width: ${len(12)}; height: ${len(12)}; }
 
-.mg-sdk-banner { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border: 1px solid transparent; }
-.mg-sdk-banner-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mg-sdk-banner { display: flex; align-items: flex-start; gap: ${len(12)}; padding: ${len(8)} ${len(12)}; border: 1px solid transparent; }
+.mg-sdk-banner-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: ${len(2)}; }
 .mg-sdk-banner-title { font-size: 0.8125rem; font-weight: 500; }
 .mg-sdk-banner-body { font-size: 0.8125rem; }
 .mg-sdk-banner-action { flex: 0 0 auto; }
 
-.mg-sdk-separator { display: flex; align-items: center; gap: 8px; width: 100%; margin: 8px 0; font-size: 0.75rem; }
+.mg-sdk-separator { display: flex; align-items: center; gap: ${len(8)}; width: 100%; margin: ${len(8)} 0; font-size: 0.75rem; }
 .mg-sdk-separator::before, .mg-sdk-separator::after { content: ""; flex: 1 1 auto; height: 1px; }
 .mg-sdk-separator[data-labeled="false"]::after { display: none; }
-.mg-sdk-popup > .mg-sdk-separator { margin: 4px 0; }
+.mg-sdk-popup > .mg-sdk-separator { margin: ${len(4)} 0; }
 
-.mg-sdk-progress { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mg-sdk-progress { display: flex; flex-direction: column; gap: ${len(4)}; min-width: 0; }
 .mg-sdk-progress-label { display: flex; justify-content: space-between; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.mg-sdk-progress-track { height: 6px; overflow: hidden; }
+.mg-sdk-progress-track { height: ${len(6)}; overflow: hidden; }
 .mg-sdk-progress-fill { height: 100%; transform-origin: left; transition: transform 200ms ease-out; }
-.mg-sdk-progress-value { display: inline-flex; align-items: center; gap: 2px; }
+.mg-sdk-progress-value { display: inline-flex; align-items: center; gap: ${len(2)}; }
 .mg-sdk-progress[data-done="true"] .mg-sdk-progress-value { font-weight: 600; }
 
 .mg-sdk-menu { position: relative; display: inline-flex; }
 
 .mg-sdk-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.mg-sdk-text img { display: block; max-width: 100%; margin: 8px 0; }
+.mg-sdk-text img { display: block; max-width: 100%; margin: ${len(8)} 0; }
+
+/* Under a finger the controls reach the app's touch sizes: rows and options 44px like its sheets, every other
+   control at least 36px. Inputs keep 16px text, below which iOS zooms the page on focus. */
+@media (pointer: coarse) {
+  .mg-sdk-btn, .mg-sdk-input { height: ${len(40)}; }
+  .mg-sdk-btn[data-size="sm"], .mg-sdk-btn[data-size="xs"], .mg-sdk-trigger, .mg-sdk-tab, .mg-sdk-popup-search .mg-sdk-input { height: ${len(36)}; }
+  .mg-sdk-input, .mg-sdk-popup-search .mg-sdk-input { font-size: max(16px, 0.875rem); }
+  .mg-sdk-search-clear { width: ${len(36)}; height: ${len(36)}; right: 0; }
+  .mg-sdk-row, .mg-sdk-option { min-height: ${len(44)}; }
+  .mg-sdk-check { min-height: ${len(36)}; padding: ${len(8)} 0; }
+}
 `;
 
-/**
- * Appearance: colours, fonts, borders, corner radii, shadows, and the hover,
- * pressed, selected and focus states. The kit carries it for previews outside
- * the host, and the server appends the running app's copy to every served
- * extension document, after the kit's own style element, so installed bundles
- * follow the app's look without a rebuild. Selectors here keep the specificity
- * of the rules they override in older bundles.
- */
 export const GUEST_UI_LOOK_CSS = `${THEME_VARS}
 .mg-sdk { color: ${fg}; font-family: ${font}; }
 .mg-sdk :focus-visible, .mg-sdk:focus-visible { outline: none; }
@@ -288,7 +270,7 @@ ${tone('success')}${tone('warning')}${tone('error')}${tone('info')}
 .mg-sdk-check-thumb { border-radius: 9999px; background: ${border}; transition: background 150ms ease-out; }
 .mg-sdk-check-thumb::after { border-radius: 9999px; background: ${bg}; transition: transform 150ms ease-out; }
 .mg-sdk-check[aria-checked="true"] .mg-sdk-check-thumb { background: ${primary}; }
-.mg-sdk-check[aria-checked="true"] .mg-sdk-check-thumb::after { transform: translateX(16px); }
+.mg-sdk-check[aria-checked="true"] .mg-sdk-check-thumb::after { transform: translateX(var(--mg-sdk-thumb-travel, 16px)); }
 .mg-sdk-check:focus-visible { box-shadow: none; }
 .mg-sdk-check:focus-visible .mg-sdk-check-box, .mg-sdk-check:focus-visible .mg-sdk-check-thumb { ${focusFill} }
 .mg-sdk-check-desc { color: ${muted}; }
