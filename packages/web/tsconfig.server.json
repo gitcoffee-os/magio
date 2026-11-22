@@ -7,7 +7,7 @@
     "allowJs": true,
     "checkJs": false,
     "noCheck": true,
-    "declaration": true,
+    "declaration": false,
     "sourceMap": true,
     "inlineSources": true,
     "erasableSyntaxOnly": true,
