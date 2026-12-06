@@ -10,6 +10,7 @@ import { configureDevDataDir } from '../dev-data-dir.mjs';
 import { createShellEnvironmentLoader } from '../shell-environment.mjs';
 import { injectedEnvKeys } from '@magio/web/server/lib/injected-env.js';
 import { waitForHmrApi } from './hmr-readiness.mjs';
+import { buildMacOSProcessProbe } from './opencode-server-staging.mjs';
 
 import { prepareDevAppBundle } from './dev-app-bundle.mjs';
 
@@ -62,7 +63,7 @@ function resolveBundledOpenCodeServerEnv() {
       `[electron:dev] bundled OpenCode server missing at ${entry}; falling back to PATH. ` +
         'Run `bun run --cwd packages/electron prepare:opencode-server` to stage it.',
     );
-    return {};
+    if (process.platform !== 'darwin') return {};
   }
   return { MAGIO_BUNDLED_OPENCODE_SERVER_DIR: bundledOpenCodeServerDir };
 }
@@ -227,6 +228,16 @@ async function main() {
   let devAppBundle = null;
 
   ensureElectronInstalled();
+  if (process.platform === 'darwin' && !fs.existsSync(path.join(bundledOpenCodeServerDir, 'opencode-process-probe'))) {
+    const tools = spawnSync('/usr/bin/xcode-select', ['-p'], { stdio: 'ignore' });
+    if (tools.status === 0) {
+      try {
+        buildMacOSProcessProbe(bundledOpenCodeServerDir, process.arch);
+      } catch (error) {
+        console.warn('[electron:dev] could not build the managed OpenCode process probe:', error.message);
+      }
+    }
+  }
   const bundledOpenCodeServerEnv = resolveBundledOpenCodeServerEnv();
 
   // On macOS the menu bar title comes from the app bundle, not from

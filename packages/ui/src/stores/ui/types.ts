@@ -11,6 +11,7 @@ import type { ContextPanelMode, PluginContextPanelMode } from '@/lib/surfaces/mo
 import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextZone, ContextZonePlacement, MovedZoneViews } from '@/lib/workspace/zones';
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
+import type { CommentLocationRequest } from '@/lib/commentLocation';
 import type { StateCreator } from 'zustand';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
@@ -18,8 +19,6 @@ export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commi
 type MermaidRenderingMode = 'svg' | 'ascii';
 
 type UserMessageRenderingMode = 'markdown' | 'plain';
-
-type ActivityRenderMode = 'collapsed' | 'text' | 'summary';
 
 export type SessionRetentionAction = 'archive' | 'delete';
 
@@ -39,7 +38,7 @@ export type LargeTextPasteBehavior = 'ask' | 'attach' | 'inline' | 'inline-doubl
 
 export type DocumentAttachBehavior = 'ask' | 'save' | 'convert';
 
-export type ChatWidth = 'default' | 'wider' | 'full';
+export type ChatWidth = 'default' | 'wider';
 
 export type SessionGoalChecker = 'classifier' | 'small-model';
 
@@ -56,6 +55,7 @@ export type ContextPanelTab = {
   diffScope: PendingDiffScope | null;
   preview: boolean;
   ownerSessionId: string | null;
+  usesUserLogins?: boolean;
   touchedAt: number;
 };
 
@@ -71,6 +71,7 @@ export type ContextPanelTabDescriptor = {
   diffScope?: PendingDiffScope | null;
   preview?: boolean;
   ownerSessionId?: string | null;
+  usesUserLogins?: boolean;
 };
 
 export type ContextPanelDirectoryState = {
@@ -126,6 +127,8 @@ export interface UIStore {
   fileTreeSide: 'left' | 'right';
   contextEditorVisible: boolean;
   contextEditorTreeWidth: number;
+  gitSidebarWidth: number;
+  workflowsSidebarWidth: number;
   contextZoneSizes: Partial<Record<ContextZone, number>>;
   contextZoneExpandedChatSizes: Partial<Record<ContextZone, number>>;
   workStatusExpandedSections: Record<string, boolean>;
@@ -144,6 +147,7 @@ export interface UIStore {
   pendingDiffFile: string | null;
   pendingDiffStaged: boolean;
   pendingDiffScope: PendingDiffScope | null;
+  pendingCommentLocation: CommentLocationRequest | null;
   pendingTurnDiffFile: { file: string; sessionId: string | null; turnId?: string; panelSessionId: string | null } | null;
   pendingFileNavigation: PendingFileNavigation | null;
   pendingFileFocusPath: string | null;
@@ -182,10 +186,10 @@ export interface UIStore {
   eventStreamStatus: EventStreamStatus;
   eventStreamHint: string | null;
   showReasoningTraces: boolean;
-  streamingAutoFollowEnabled: boolean;
   sessionRecapEnabled: boolean;
   sessionSuggestionEnabled: boolean;
   sessionWorkEnabled: boolean;
+  sessionWorkAutoDoneDays: number;
   sessionReviewOfferEnabled: boolean;
   sessionGoalEnabled: boolean;
   sessionGoalChecker: SessionGoalChecker;
@@ -194,7 +198,6 @@ export interface UIStore {
   sessionGoalDefaultBudget: number;
   collapsibleThinkingBlocks: boolean;
   expandReasoningWhileStreaming: boolean;
-  activityRenderMode: ActivityRenderMode;
   showDeletionDialog: boolean;
   autoDeleteEnabled: boolean;
   autoSaveEnabled: boolean;
@@ -254,6 +257,7 @@ export interface UIStore {
   diffFileTreeWidth: number;
   walkthroughTocWidth: number;
   gitChangesViewMode: 'flat' | 'tree';
+  lastGitPanelScope: Exclude<PendingDiffScope, 'staged'>;
   toolJsonViewMode: 'summary' | 'formatted' | 'raw';
   isTimelineDialogOpen: boolean;
   isPromptNavigatorPanelOpen: boolean;
@@ -291,13 +295,13 @@ export interface UIStore {
   agentScheduleToolEnabled: boolean;
   agentWebToolEnabled: boolean;
   messageSearchEnabled: boolean;
-  messageSearchReasoningEnabled: boolean;
   browserProvider: string;
   agentMemoryToolEnabled: boolean;
   agentKnowledgeToolEnabled: boolean;
   agentNotifyToolEnabled: boolean;
   agentUsageToolEnabled: boolean;
   agentTerminalToolEnabled: boolean;
+  agentActionsToolEnabled: boolean;
   agentImageToolEnabled: boolean;
   agentImageModel: string;
   agentMemoryDreamingEnabled: boolean;
@@ -330,6 +334,7 @@ export interface UIStore {
   selectionApprovalText: string;
   showToolFileIcons: boolean;
   showTurnChangedFiles: boolean;
+  keepEarlierReplies: boolean;
   timeFormatPreference: TimeFormatPreference;
   weekStartPreference: WeekStartPreference;
   desktopWindowControlsPosition: DesktopWindowControlsPosition;
@@ -342,6 +347,7 @@ export interface UIStore {
   showSplitAssistantMessageActions: boolean;
   allowPromptingSubagentSessions: boolean;
   savePastedImagesAsFiles: boolean;
+  keepModelOnAgentSwitch: boolean;
   isExpandedInput: boolean;
   reportUsage: boolean;
   shortcutOverrides: Record<string, ShortcutCombo>;
@@ -357,10 +363,13 @@ export interface UIStore {
   toggleContextEditorTree: () => void;
   toggleContextEditor: () => void;
   setContextEditorTreeWidth: (width: number) => void;
+  setGitSidebarWidth: (width: number) => void;
+  setWorkflowsSidebarWidth: (width: number) => void;
   openContextSurface: (directory: string, mode: ContextPanelMode) => void;
   openContextPanelTab: (directory: string, tab: ContextPanelTabDescriptor, options?: { reveal?: boolean; recordReturn?: boolean }) => void;
   openTrackerItem: (directory: string, item: { url: string; key: string; label: string; targetDirectory: string | null }) => string | null;
   openContextDiff: (directory: string, filePath: string, staged?: boolean, scope?: PendingDiffScope | null) => void;
+  openCommentLocation: (request: CommentLocationRequest) => void;
   openContextFile: (directory: string, filePath: string, options?: { preview?: boolean; expanded?: boolean }) => void;
   pinContextPanelTab: (directory: string, tabID: string) => void;
   openContextFileAtLine: (directory: string, filePath: string, line: number, column?: number, options?: { preview?: boolean }) => void;
@@ -368,7 +377,7 @@ export interface UIStore {
   openContextPreview: (directory: string, url: string) => void;
   openContextBrowser: (directory: string, url?: string, options?: { reveal?: boolean }) => void;
   openNewContextBrowserTab: (directory: string) => void;
-  openAgentBrowserTab: (directory: string, url: string, ownerSessionId: string | null) => string | null;
+  openAgentBrowserTab: (directory: string, url: string, ownerSessionId: string | null, options?: { usesUserLogins?: boolean }) => string | null;
   setContextPanelTabTargetPath: (directory: string, tabID: string, targetPath: string) => void;
   moveContextFilePaths: (directory: string, fromPath: string, toPath: string, filesRoot?: string) => void;
   setActiveContextPanelTab: (directory: string, tabID: string) => void;
@@ -377,6 +386,7 @@ export interface UIStore {
   closeContextFile: (directory: string, filePath: string) => void;
   closeContextPanelTabs: (directory: string, tabIds: readonly string[]) => void;
   closeContextPanel: (directory: string) => void;
+  toggleContextPanel: (directory: string) => void;
   closeContextZone: (
     directory: string,
     zone: ContextZone,
@@ -405,6 +415,7 @@ export interface UIStore {
   setSessionSwitcherOpen: (open: boolean) => void;
   setSessionDropdownOpen: (open: boolean) => void;
   setPendingDiffFile: (filePath: string | null, staged?: boolean, scope?: PendingDiffScope | null) => void;
+  setPendingCommentLocation: (location: CommentLocationRequest | null) => void;
   setPendingTurnDiffFile: (request: { file: string; sessionId: string | null; turnId?: string; panelSessionId: string | null } | null) => void;
   setPendingFileNavigation: (navigation: PendingFileNavigation | null) => void;
   setPendingFileFocusPath: (path: string | null) => void;
@@ -447,10 +458,10 @@ export interface UIStore {
   setSettingsRemoteInstancesSelectedId: (instanceId: string | null) => void;
   setEventStreamStatus: (status: EventStreamStatus, hint?: string | null) => void;
   setShowReasoningTraces: (value: boolean) => void;
-  setStreamingAutoFollowEnabled: (value: boolean) => void;
   setSessionRecapEnabled: (value: boolean) => void;
   setSessionSuggestionEnabled: (value: boolean) => void;
   setSessionWorkEnabled: (value: boolean) => void;
+  setSessionWorkAutoDoneDays: (days: number) => void;
   setSessionReviewOfferEnabled: (value: boolean) => void;
   setSessionGoalEnabled: (value: boolean) => void;
   setSessionGoalChecker: (value: SessionGoalChecker) => void;
@@ -459,7 +470,6 @@ export interface UIStore {
   setSessionGoalDefaultBudget: (value: number) => void;
   setCollapsibleThinkingBlocks: (value: boolean) => void;
   setExpandReasoningWhileStreaming: (value: boolean) => void;
-  setActivityRenderMode: (value: ActivityRenderMode) => void;
   setShowDeletionDialog: (value: boolean) => void;
   setAutoDeleteEnabled: (value: boolean) => void;
   setMergedWorktreeCleanupEnabled: (value: boolean) => void;
@@ -532,6 +542,7 @@ export interface UIStore {
   setDiffFileTreeWidth: (width: number) => void;
   setWalkthroughTocWidth: (width: number) => void;
   setGitChangesViewMode: (mode: 'flat' | 'tree') => void;
+  setLastGitPanelScope: (scope: Exclude<PendingDiffScope, 'staged'>) => void;
   setToolJsonViewMode: (mode: 'summary' | 'formatted' | 'raw') => void;
   setRunOverviewKey: (runKey: string | null) => void;
   setTimelineDialogOpen: (open: boolean) => void;
@@ -564,13 +575,13 @@ export interface UIStore {
   setAgentScheduleToolEnabled: (value: boolean) => void;
   setAgentWebToolEnabled: (value: boolean) => void;
   setMessageSearchEnabled: (value: boolean) => void;
-  setMessageSearchReasoningEnabled: (value: boolean) => void;
   setBrowserProvider: (value: string) => void;
   setAgentMemoryToolEnabled: (value: boolean) => void;
   setAgentKnowledgeToolEnabled: (value: boolean) => void;
   setAgentNotifyToolEnabled: (value: boolean) => void;
   setAgentUsageToolEnabled: (value: boolean) => void;
   setAgentTerminalToolEnabled: (value: boolean) => void;
+  setAgentActionsToolEnabled: (value: boolean) => void;
   setAgentImageToolEnabled: (value: boolean) => void;
   setAgentImageModel: (value: string) => void;
   setAgentMemoryDreamingEnabled: (value: boolean) => void;
@@ -602,6 +613,7 @@ export interface UIStore {
   setSelectionApprovalText: (value: string) => void;
   setShowToolFileIcons: (value: boolean) => void;
   setShowTurnChangedFiles: (value: boolean) => void;
+  setKeepEarlierReplies: (value: boolean) => void;
   setTimeFormatPreference: (value: TimeFormatPreference) => void;
   setWeekStartPreference: (value: WeekStartPreference) => void;
   setDesktopWindowControlsPosition: (value: DesktopWindowControlsPosition) => void;
@@ -614,6 +626,7 @@ export interface UIStore {
   setShowSplitAssistantMessageActions: (value: boolean) => void;
   setAllowPromptingSubagentSessions: (value: boolean) => void;
   setSavePastedImagesAsFiles: (value: boolean) => void;
+  setKeepModelOnAgentSwitch: (value: boolean) => void;
   viewPagerPage: 'left' | 'center' | 'right';
   setViewPagerPage: (page: 'left' | 'center' | 'right') => void;
   toggleExpandedInput: () => void;

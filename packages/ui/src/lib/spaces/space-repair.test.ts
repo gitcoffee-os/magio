@@ -134,7 +134,10 @@ describe('the actions of a space', () => {
       host((path) => (path.endsWith('/restart') ? new Response(JSON.stringify(entry()), { status: 200 }) : listAnswer([entry()])));
       const run = runSpaceAction(ID, 'restart');
       expect(useSpacesStore.getState().actions.get(ID)).toEqual({ kind: 'running', action: 'restart' });
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // Wait for the state itself, not a fixed delay: a loaded machine runs the reads later.
+      for (let i = 0; i < 200 && !(requests.length >= 4 && useSpacesStore.getState().journey?.has(ID)); i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+      }
       // The list read brings the project's own and catalog providers with it, for the composer's rule.
       expect(requests).toEqual([`POST /api/magio/spaces/${ID}/restart`, 'GET /api/magio/spaces', 'GET /api/magio/spaces/custom-providers', 'GET /api/magio/spaces/catalog-providers']);
       // The restart went through and the journey list came back; the line still says "restarting".

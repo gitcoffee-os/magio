@@ -9,6 +9,10 @@ declare global {
     __MAGIO_ELECTRON__?: { runtime?: string; arch?: string; trayEnabled?: boolean; nativeFrame?: boolean };
     __MAGIO_PLATFORM__?: string;
     __MAGIO_DESKTOP_BOOT_OUTCOME__?: DesktopBootOutcome;
+    __MAGIO_STARTUP_CONTENT_READY__?: () => void;
+    __MAGIO_LOCAL_SERVER_STARTED__?: boolean;
+    __MAGIO_TAKE_BOOT_SESSION_STATUS__?: () => object | null;
+    __MAGIO_SERVER_SERVICE__?: boolean;
   }
 
   interface WebviewElement extends HTMLElement {

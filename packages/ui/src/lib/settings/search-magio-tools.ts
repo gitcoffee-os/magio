@@ -67,6 +67,14 @@ export const MAGIO_TOOLS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => !ctx.isVSCode,
   },
   {
+    id: 'sessions.agent-actions-tool',
+    page: 'general',
+    titleKey: 'settings.magio.tools.field.agentActionsTool',
+    descriptionKey: 'settings.magio.tools.field.agentActionsToolSummary',
+    keywords: ['agent', 'tool', 'project', 'actions', 'run', 'dev server', 'app', 'magio'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
     id: 'sessions.agent-image-tool',
     page: 'general',
     titleKey: 'settings.magio.tools.field.agentImageTool',

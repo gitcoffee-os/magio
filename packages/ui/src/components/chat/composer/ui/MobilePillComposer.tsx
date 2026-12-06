@@ -81,15 +81,16 @@ export function MobilePillComposer(props: MobilePillComposerProps) {
             <div
                 className={cn(
                     'flex min-w-0 flex-col',
-                    topRow || bottomRow ? 'rounded-[1.25rem]' : 'rounded-full',
+                    topRow || bottomRow ? 'rounded-[calc(1.25rem*var(--mg-corners,1))]' : 'rounded-full',
                 )}
             >
             <div
                 data-mobile-composer-pill="true"
                 data-composer-box="true"
+                data-theme-part="composer"
                 className={cn(
                     'mg-surface-floating mg-composer-surface mg-glass-floating mg-composer-sheen flex min-w-0 flex-col',
-                    topRow || bottomRow ? 'rounded-[1.25rem]' : 'rounded-full',
+                    topRow || bottomRow ? 'rounded-[calc(1.25rem*var(--mg-corners,1))]' : 'rounded-full',
                 )}
             >
             {topRow}

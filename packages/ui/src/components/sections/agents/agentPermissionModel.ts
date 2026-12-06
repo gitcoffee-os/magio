@@ -18,7 +18,7 @@ export const BUILTIN_ACTIONS = [
   'external_directory',
 ] as const;
 
-export const MAGIO_ACTIONS = ['magio', 'magio_schedule', 'magio_web', 'magio_memory', 'magio_knowledge', 'magio_notify', 'magio_usage', 'magio_render', 'magio_image', 'magio_secret'] as const;
+export const MAGIO_ACTIONS = ['magio', 'magio_schedule', 'magio_web', 'magio_memory', 'magio_knowledge', 'magio_notify', 'magio_usage', 'magio_actions', 'magio_render', 'magio_image', 'magio_secret'] as const;
 
 const LEGACY_ACTIONS: ReadonlySet<string> = new Set([
   'bash',

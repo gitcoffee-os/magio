@@ -25,6 +25,22 @@ export interface ToolMetadata {
   category: 'file' | 'search' | 'code' | 'system' | 'ai' | 'web';
 }
 
+const MAGIO_TOOL_NAMES: [string, string][] = [
+  ['magio', 'Magio'],
+  ['magio_schedule', 'Magio Schedule'],
+  ['magio_web', 'Magio Web'],
+  ['magio_memory', 'Magio Memory'],
+  ['magio_knowledge', 'Magio Knowledge'],
+  ['magio_notify', 'Magio Notify'],
+  ['magio_usage', 'Magio Usage'],
+  ['magio_render', 'Magio Render'],
+  ['magio_image', 'Magio Image'],
+  ['magio_secret', 'Magio Secret'],
+  ['magio_workflow', 'Magio Workflow'],
+  ['magio_terminal', 'Magio Terminal'],
+  ['magio_actions', 'Magio Project Actions'],
+];
+
 const TOOL_METADATA: Record<string, ToolMetadata> = {
 
   read: {
@@ -174,82 +190,7 @@ const TOOL_METADATA: Record<string, ToolMetadata> = {
       inputFields: []
     },
 
-    magio: {
-      displayName: 'Magio',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_schedule: {
-      displayName: 'Magio Schedule',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_web: {
-      displayName: 'Magio Web',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_memory: {
-      displayName: 'Magio Memory',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_knowledge: {
-      displayName: 'Magio Knowledge',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_notify: {
-      displayName: 'Magio Notify',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_usage: {
-      displayName: 'Magio Usage',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_render: {
-      displayName: 'Magio Render',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_image: {
-      displayName: 'Magio Image',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_secret: {
-      displayName: 'Magio Secret',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
-
-    magio_workflow: {
-      displayName: 'Magio Workflow',
-      category: 'system',
-      outputLanguage: 'json',
-      inputFields: []
-    },
+    ...Object.fromEntries(MAGIO_TOOL_NAMES.map(([name, displayName]) => [name, { displayName, category: 'system', outputLanguage: 'json', inputFields: [] }])),
 
     plan_enter: {
       displayName: 'Plan Mode',

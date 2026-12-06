@@ -21,18 +21,20 @@ export default defineConfig({
   test: {
     maxWorkers,
     include: [...configDefaults.include, '../ui/src/**/*.vitest.tsx'],
+    exclude: [...configDefaults.exclude, 'opencode-server/**/*.test.mjs'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    setupFiles: ['./test/isolated-data-dir.ts', './test/loopback-supertest.js'],
+    globalSetup: ['./test/temporary-directory.ts'],
+    setupFiles: ['./test/isolated-data-dir.ts', './test/isolated-git-config.ts', './test/loopback-supertest.js'],
     env: {
       MAGIO_ENTERPRISE_MODE: '',
+      DO_NOT_TRACK: '',
       MAGIO_RELAY_URL: '',
       MAGIO_JEV_URL: '',
       MAGIO_JEV_MODEL: '',
       MAGIO_JEV_API_KEY: '',
       OPENCODE_DISABLE_CLAUDE_CODE: '',
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: '',
-      OPENCODE_DISABLE_EXTERNAL_SKILLS: '',
     },
   },
 });

@@ -25,6 +25,8 @@ import { listModelVariantIds } from '@/lib/modelVariants';
 import { parseModelIdentifier } from '@/lib/modelIdentifier';
 import { ModelVariantSelect } from './ModelVariantSelect';
 import { useUIStore } from '@/stores/useUIStore';
+import { useEnterprisePolicyStore } from '@/stores/useEnterprisePolicyStore';
+import { useManagedByText } from '@/hooks/useManagedByText';
 import { useI18n } from '@/lib/i18n';
 import { isDesktopShell } from '@/lib/desktop';
 
@@ -40,12 +42,13 @@ interface ToolRowProps {
   settingsItem: string;
   children?: React.ReactNode;
   reveals?: readonly string[];
+  managedBy?: string | null;
 }
 
 const TOOL_LIST_CLASS = 'max-w-[44rem] space-y-1';
 const TOOL_OPTION_TRIGGER_CLASS = 'ms-auto w-auto min-w-0 max-w-[16rem]';
 
-const ToolRow: React.FC<ToolRowProps> = ({ icon, title, summary, ariaLabel, checked, onChange, settingsItem, children, reveals = [] }) => (
+const ToolRow: React.FC<ToolRowProps> = ({ icon, title, summary, ariaLabel, checked, onChange, settingsItem, children, reveals = [], managedBy = null }) => (
   <div className="py-2">
     <div data-settings-item={settingsItem} className="flex items-start gap-3">
       <Icon name={icon} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -55,8 +58,9 @@ const ToolRow: React.FC<ToolRowProps> = ({ icon, title, summary, ariaLabel, chec
           <SettingsNewBadge items={checked ? [settingsItem] : [settingsItem, ...reveals]} />
         </div>
         <p className="typography-meta text-muted-foreground">{summary}</p>
+        {managedBy ? <p className="typography-meta text-muted-foreground">{managedBy}</p> : null}
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} className="mt-0.5" />
+      <Switch checked={checked} onCheckedChange={onChange} disabled={managedBy !== null} aria-label={ariaLabel} className="mt-0.5" />
     </div>
     {children}
   </div>
@@ -102,6 +106,8 @@ export const MagioToolsSettings: React.FC = () => {
   const setAgentUsageToolEnabled = useUIStore((state) => state.setAgentUsageToolEnabled);
   const agentTerminalToolEnabled = useUIStore((state) => state.agentTerminalToolEnabled);
   const setAgentTerminalToolEnabled = useUIStore((state) => state.setAgentTerminalToolEnabled);
+  const agentActionsToolEnabled = useUIStore((state) => state.agentActionsToolEnabled);
+  const setAgentActionsToolEnabled = useUIStore((state) => state.setAgentActionsToolEnabled);
   const agentRenderToolEnabled = useUIStore((state) => state.agentRenderToolEnabled);
   const setAgentRenderToolEnabled = useUIStore((state) => state.setAgentRenderToolEnabled);
   const agentImageToolEnabled = useUIStore((state) => state.agentImageToolEnabled);
@@ -116,6 +122,9 @@ export const MagioToolsSettings: React.FC = () => {
   const agentWorkflowAutoApprove = useUIStore((state) => state.agentWorkflowAutoApprove);
   const agentWorkflowAutoApproveLeads = useUIStore((state) => state.agentWorkflowAutoApproveLeads);
   const workflowAutoApproveMode: WorkflowAutoApproveMode = agentWorkflowAutoApprove ? 'all' : agentWorkflowAutoApproveLeads ? 'leads' : 'ask';
+  const workflowPolicy = useEnterprisePolicyStore((state) => state.workflows);
+  const managedBy = useManagedByText();
+  const autoApproveManaged = workflowPolicy.autoApprove !== null;
 
   const handleAgentControlToolChange = React.useCallback((enabled: boolean) => {
     setAgentControlToolEnabled(enabled);
@@ -146,6 +155,11 @@ export const MagioToolsSettings: React.FC = () => {
     setAgentTerminalToolEnabled(enabled);
     void updateDesktopSettings({ agentTerminalToolEnabled: enabled });
   }, [setAgentTerminalToolEnabled]);
+
+  const handleAgentActionsToolChange = React.useCallback((enabled: boolean) => {
+    setAgentActionsToolEnabled(enabled);
+    void updateDesktopSettings({ agentActionsToolEnabled: enabled });
+  }, [setAgentActionsToolEnabled]);
 
   const handleAgentRenderToolChange = React.useCallback((enabled: boolean) => {
     setAgentRenderToolEnabled(enabled);
@@ -264,6 +278,7 @@ export const MagioToolsSettings: React.FC = () => {
             summary={t('settings.magio.tools.field.agentWorkflowToolSummary')}
             ariaLabel={t('settings.magio.tools.field.agentWorkflowToolAria')}
             reveals={['sessions.agent-workflow-auto-approve']}
+            managedBy={workflowPolicy.enabled ? null : managedBy}
           >
             {agentWorkflowToolEnabled ? (
               <div data-settings-item="sessions.agent-workflow-auto-approve" className="mt-2 flex min-w-0 items-center gap-2 ps-7">
@@ -275,13 +290,14 @@ export const MagioToolsSettings: React.FC = () => {
                   onChange={handleWorkflowAutoApproveChange}
                   aria-label={t('settings.magio.tools.workflowAutoApprove.label')}
                   options={[
-                    { value: 'ask', label: t('settings.magio.tools.workflowAutoApprove.ask') },
-                    { value: 'leads', label: t('settings.magio.tools.workflowAutoApprove.leads') },
-                    { value: 'all', label: t('settings.magio.tools.workflowAutoApprove.all') },
+                    { value: 'ask', label: t('settings.magio.tools.workflowAutoApprove.ask'), disabled: autoApproveManaged },
+                    { value: 'leads', label: t('settings.magio.tools.workflowAutoApprove.leads'), disabled: autoApproveManaged },
+                    { value: 'all', label: t('settings.magio.tools.workflowAutoApprove.all'), disabled: autoApproveManaged },
                   ]}
                 />
                 <SettingsNewBadge items={['sessions.agent-workflow-auto-approve']} />
                 <SettingsInfoHint>{t('settings.magio.tools.workflowAutoApprove.info')}</SettingsInfoHint>
+                {autoApproveManaged ? <span className="truncate typography-meta text-muted-foreground">{managedBy}</span> : null}
               </div>
             ) : null}
           </ToolRow>
@@ -366,6 +382,15 @@ export const MagioToolsSettings: React.FC = () => {
           title={t('settings.magio.tools.field.agentTerminalTool')}
           summary={t('settings.magio.tools.field.agentTerminalToolSummary')}
           ariaLabel={t('settings.magio.tools.field.agentTerminalTool')}
+        />
+        <ToolRow
+          icon="play"
+          settingsItem="sessions.agent-actions-tool"
+          checked={agentActionsToolEnabled}
+          onChange={handleAgentActionsToolChange}
+          title={t('settings.magio.tools.field.agentActionsTool')}
+          summary={t('settings.magio.tools.field.agentActionsToolSummary')}
+          ariaLabel={t('settings.magio.tools.field.agentActionsTool')}
         />
       </SettingsControlGroup>
 

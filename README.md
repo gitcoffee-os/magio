@@ -82,6 +82,13 @@ Run a prompt once, daily, weekly, or on a cron schedule. Scheduled tasks can use
 
 Download the latest release from [GitHub Releases](https://github.com/gitcoffee-os/magio/releases/latest). Desktop bundles the matching OpenCode CLI, so no separate OpenCode installation is required.
 
+Or install it from a package manager:
+
+```bash
+brew install --cask magio          # macOS
+winget install Magio.Magio   # Windows
+```
+
 The nightly build of `main` is in the [Canary release](https://github.com/gitcoffee-os/magio/releases/tag/canary). Tomorrow's release, available tonight.
 
 Linux releases come for x86_64 and ARM64 as a `.deb` (Debian, Ubuntu), an `.rpm` (Fedora, openSUSE) and an AppImage. The packages install Magio into the app menu, and in-app updates ask for your password to install the new package:
@@ -110,7 +117,7 @@ Join the iOS beta on [TestFlight](https://testflight.apple.com/join/5ek6GU1E). F
 
 ### CLI for Web and PWA
 
-Requires Node.js 24.14+. CLI/Web and VS Code use your installed [OpenCode CLI](https://opencode.ai).
+Requires Node.js 24.14+. CLI/Web bundles the matching OpenCode server (no separate OpenCode installation required). VS Code uses your installed [OpenCode CLI](https://opencode.ai).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gitcoffee-os/magio/main/scripts/install.sh | bash
@@ -130,6 +137,22 @@ magio update
 ```
 
 Magio binds to localhost by default. Use `--lan` only on a trusted network and protect browser access with `--ui-password`.
+
+### Docker
+
+Each release publishes `ghcr.io/magio/magio` for Linux x86_64 and ARM64, with OpenCode included. The container listens beyond itself, so it needs a UI password:
+
+```bash
+docker run -d --name magio -p 127.0.0.1:3000:3000 \
+  -e MAGIO_UI_PASSWORD=be-creative-here \
+  -v magio-config:/home/magio/.config \
+  -v magio-data:/home/magio/.local \
+  -v magio-ssh:/home/magio/.ssh \
+  -v magio-workspaces:/home/magio/workspaces \
+  ghcr.io/magio/magio:latest
+```
+
+Open `http://localhost:3000`. The volumes keep settings, sessions, the SSH key and your projects when you replace the container. To pin a release, use its version as the tag, for example `:2.8.0`.
 
 ## Guides
 

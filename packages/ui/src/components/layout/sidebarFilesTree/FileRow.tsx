@@ -375,7 +375,7 @@ const FileRow: React.FC<FileRowProps> = ({
       </button>
       {/* Magio always has menu actions (Add to conversation, Copy path), so this needs no gate. */}
       {/* Takes no width and fades in over the row's end lane, with its own fade over the name. */}
-      <div className={cn('mg-file-tree-row-end -ms-7 w-7 pe-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-fine:hidden', fileTreeRowMenuFillClassName(isActive || isDropTarget))}>
+      <div className={cn('mg-file-tree-row-end -ms-7 w-7 pe-1 opacity-0 transition-opacity has-[:focus-visible]:opacity-100 group-hover:opacity-100 pointer-fine:hidden', fileTreeRowMenuFillClassName(isActive || isDropTarget))}>
           <DropdownMenu
             open={contextMenuOpen}
             onOpenChange={setContextMenuOpen}

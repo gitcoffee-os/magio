@@ -1,4 +1,5 @@
 
+import type { magioNotification } from "@/lib/notifications/notificationShapes"
 import type { OpenCodeEvent } from "@opencode/client"
 import type { WorkflowRun } from "@/lib/workflows/model"
 import {
@@ -21,6 +22,7 @@ import {
 } from "./model"
 import { projectInboxMessage, sessionParentID, structuredErrorText, toolAttachments, toolOutputText } from "./projection"
 import { runningShellFromWire, type RunningShell, type ShellEnd } from "./background-shell"
+import { imageJobUpdate, type ImageJobUpdate } from "./background-image"
 
 
 export type SessionPatch = {
@@ -95,7 +97,7 @@ export type SyncEvent =
   | { type: "message.part.updated"; properties: { sessionID: string; part: Part } }
   | { type: "message.part.delta"; properties: { sessionID: string; messageID: string; partID: string; field: "text" | "raw"; delta: string } }
   | { type: "message.tool.transition"; properties: { sessionID: string; messageID: string; partID: string; transition: ToolTransition } }
-  | { type: "message.parts.replaced"; properties: { sessionID: string; messageID: string; parts: Part[] } }
+  | { type: "message.parts.replaced"; properties: { sessionID: string; messageID: string; parts: Part[]; whilePending?: true } }
   | { type: "message.compaction.delta"; properties: { sessionID: string; delta: string } }
   | { type: "permission.asked"; properties: PermissionRequest }
   | { type: "permission.replied"; properties: { sessionID: string; requestID: string } }
@@ -110,33 +112,20 @@ export type SyncEvent =
   }
   | { type: "shell.started"; properties: { shell: RunningShell } }
   | { type: "shell.ended"; properties: { shellID: string; end: ShellEnd; endedAt: number } }
+  | { type: "image.job.updated"; properties: ImageJobUpdate }
   | { type: "vcs.branch.updated"; properties: { branch?: string } }
   | { type: "filesystem.changed"; properties: { file: string } }
   | { type: "mcp.status.changed"; properties: { server: string } }
   | { type: "catalog.updated"; properties: { kind: CatalogKind } }
   | { type: "location.shutdown"; properties: Record<never, never> }
   | { type: "magio.notification"; properties: magioNotification }
-  | { type: "magio.permission-auto-accept"; properties: { sessions: Record<string, boolean>; modes?: Record<string, "ask" | "safety" | "auto">; revision?: number; spaceId?: string } }
-  | { type: "magio.permission-left-for-user"; properties: { permissionId: string; sessionId: string; directory: string | null; spaceId?: string } }
   | { type: "magio.page-waiting"; properties: { sessionID: string; directory: string | null; page: { id: string; title: string } } }
   | { type: "magio.page-settled"; properties: { sessionID: string; pageID: string } }
   | { type: "magio.session-assist"; properties: { sessionID: string; directory: string | null; pending: boolean } }
   | { type: "magio.workflow-run"; properties: { run: WorkflowRun } }
-  | { type: "magio.workflow-run-removed"; properties: { runId: string; parentSessionId: string } }
+  | { type: "magio.workflow-run-removed"; properties: { runId: string; parentSessionId: string | null } }
 
-export type magioNotification = {
-  kind?: string
-  sessionId?: string
-  directory?: string
-  title?: string
-  body?: string
-  tag?: string
-  requireHidden?: boolean
-  showWhenFocused?: boolean
-  toastOnly?: boolean
-  desktopNotificationDelivered?: boolean
-  desktopStdoutActive?: boolean
-}
+export type { magioNotification }
 
 export type RoutedSyncEvent = {
   directory: string
@@ -328,7 +317,7 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
         updated,
         {
           type: "message.parts.replaced",
-          properties: { sessionID: event.data.sessionID, messageID: event.data.inboxID, parts: projected.parts },
+          properties: { sessionID: event.data.sessionID, messageID: event.data.inboxID, parts: projected.parts, whilePending: true },
         },
       ]
     }
@@ -400,7 +389,7 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
               id: event.data.assistantMessageID,
               sessionID: event.data.sessionID,
               role: "assistant",
-              time: { created: event.created },
+              time: { created: event.data.started },
               agent: event.data.agent,
               providerID: event.data.model.providerID,
               modelID: event.data.model.id,
@@ -733,19 +722,13 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "websearch.updated":
       return [{ type: "catalog.updated", properties: { kind: "websearch" } }]
 
-
     // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/core/src Integration changes also publish provider.updated and model.updated; handling both doubles catalog reads.
     case "integration.updated":
-      return []
     case "session.inbox.delivery.changed":
-      return []
     case "installation.updated":
-      return []
     case "models-dev.refreshed":
     case "reference.updated":
-      return []
     case "mcp.resources.changed":
-      return []
     case "experimental.mcp.event":
       return []
     case "filesystem.changed":
@@ -774,9 +757,12 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "persistent-pty.added":
     case "persistent-pty.removed":
     case "persistent-pty.updated":
-      return []
     case "artifact.updated":
       return []
+    case "experimental.job.updated": {
+      const update = imageJobUpdate(event.data?.info)
+      return update ? [{ type: "image.job.updated", properties: update }] : []
+    }
 
     case "tui.command.execute":
     case "tui.prompt.append":
@@ -785,7 +771,7 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       return []
 
     default: {
-      const remaining: `rpc.${string}` = event.type
+      const remaining: `rpc.${string}` | `experimental.space.${string}` | "experimental.push.updated" = event.type
       void remaining
       return []
     }

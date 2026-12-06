@@ -2,7 +2,19 @@
 export const RUNTIME_CONFIG_SCRIPT_PATHNAME = '/__runtime-config.js';
 const PACKAGED_UI_ORIGIN = 'magio-ui://app';
 
-export const RUNTIME_CONFIG_SCRIPT = '(function(){var read=window.__MAGIO_READ_RUNTIME_CONFIG__;var c=read&&read();if(!c)return;if(window.__MAGIO_LOCAL_ORIGIN__===undefined){window.__MAGIO_LOCAL_ORIGIN__=c.localOrigin;}if(window.__MAGIO_API_BASE_URL__===undefined){window.__MAGIO_API_BASE_URL__=c.apiBaseUrl;}if(window.__MAGIO_CLIENT_TOKEN__===undefined&&c.clientToken){window.__MAGIO_CLIENT_TOKEN__=c.clientToken;}if(window.__MAGIO_RUNTIME_HEADERS__===undefined&&c.requestHeaders&&Object.keys(c.requestHeaders).length>0){window.__MAGIO_RUNTIME_HEADERS__=c.requestHeaders;}}())';
+export const RUNTIME_CONFIG_SCRIPT = `(function(){
+  var read = window.__MAGIO_READ_RUNTIME_CONFIG__;
+  var c = read && read();
+  if (!c) return;
+  window.__MAGIO_WINDOW_RUNTIME__ = c;
+  if (window.__MAGIO_LOCAL_ORIGIN__ === undefined) window.__MAGIO_LOCAL_ORIGIN__ = c.localOrigin;
+  if (window.__MAGIO_API_BASE_URL__ === undefined) window.__MAGIO_API_BASE_URL__ = c.apiBaseUrl;
+  if (window.__MAGIO_CLIENT_TOKEN__ === undefined && c.clientToken) window.__MAGIO_CLIENT_TOKEN__ = c.clientToken;
+  if (window.__MAGIO_RUNTIME_HEADERS__ === undefined && c.requestHeaders && Object.keys(c.requestHeaders).length > 0) window.__MAGIO_RUNTIME_HEADERS__ = c.requestHeaders;
+  if (window.__MAGIO_DESKTOP_BOOT_OUTCOME__ === undefined && c.bootOutcome) window.__MAGIO_DESKTOP_BOOT_OUTCOME__ = c.bootOutcome;
+  window.__MAGIO_LOCAL_SERVER_STARTED__ = c.localServerStarted === true;
+  window.__MAGIO_SERVER_SERVICE__ = c.serverService === true;
+}())`;
 
 export const injectRuntimeConfig = (html, { pending }) => {
   if (pending) {

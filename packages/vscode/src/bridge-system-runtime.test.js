@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 
 const executeCommand = mock(async () => undefined);
+const openExternal = mock(async () => true);
+const showWarningMessage = mock(async () => undefined);
 const updateWorkspaceFolders = mock(async (start, deleteCount, ...foldersToAdd) => {
   for (const folder of foldersToAdd) {
     currentWorkspaceFolders = [...currentWorkspaceFolders, { name: folder.uri.fsPath.split('/').pop(), uri: folder.uri }];
@@ -27,6 +29,9 @@ class Range {
 
 mock.module('vscode', () => ({
   commands: { executeCommand },
+  env: { openExternal, uriScheme: 'cursor' },
+  window: { showWarningMessage },
+  l10n: { t: (message, ...args) => message.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)])) },
   workspace: {
     get workspaceFolders() {
       return currentWorkspaceFolders;
@@ -35,6 +40,34 @@ mock.module('vscode', () => ({
   },
   Uri: {
     file: (fsPath) => ({ scheme: 'file', fsPath }),
+    parse: (value, strict) => {
+      const match = /^(([^:/?#]+?):)?(\/\/([^/?#]*))?([^?#]*)(\?([^#]*))?(#(.*))?/.exec(value);
+      const scheme = match?.[2] ?? '';
+      const authority = match?.[4] ?? '';
+      const path = match?.[5] ?? '';
+      if (strict && !scheme) {
+        throw new Error(`Scheme is missing: ${value}`);
+      }
+      if (strict && !authority && path.startsWith('//')) {
+        throw new Error(`Path cannot begin with // without authority: ${value}`);
+      }
+      const decoded = {
+        authority: decodeURIComponent(authority),
+        path: decodeURIComponent(path),
+        query: decodeURIComponent(match?.[7] ?? ''),
+        fragment: decodeURIComponent(match?.[9] ?? ''),
+      };
+      return {
+        scheme,
+        ...decoded,
+        raw: value,
+        strict,
+        // Like vscode.Uri, toString(true) leaves the decoded components unescaped.
+        toString: (skipEncoding) => (skipEncoding
+          ? `${scheme}:${match?.[3] === undefined ? '' : `//${decoded.authority}`}${decoded.path}${decoded.query ? `?${decoded.query}` : ''}${decoded.fragment ? `#${decoded.fragment}` : ''}`
+          : value),
+      };
+    },
   },
   Position,
   Range,
@@ -372,5 +405,366 @@ describe('VS Code system bridge api:sessions/metadata:set', () => {
     const response = await handleSystemBridgeMessage(message, { manager }, failingWith(new Error('OpenCode is down')));
 
     expect(response).toEqual({ id: 'meta', type: 'api:sessions/metadata:set', success: false, error: 'OpenCode is down' });
+  });
+});
+
+describe('VS Code system bridge api:sessions/delete-if-archived', () => {
+  const manager = { getApiUrl: () => 'http://127.0.0.1:9', getOpenCodeAuthHeaders: () => ({}) };
+  const type = 'api:sessions/delete-if-archived';
+
+  test('answers the outcome for the session, cutoff and folder it was asked about', async () => {
+    const asked = [];
+    const sessionState = { deleteIfArchivedBefore: async (...args) => { asked.push(args.slice(0, 3)); return 'kept'; } };
+    const response = await handleSystemBridgeMessage(
+      { id: 'del', type, payload: { sessionId: 'ses_a', archivedBefore: 500, directory: '/repo' } },
+      { manager },
+      { ...deps, sessionState },
+    );
+
+    expect(response).toEqual({ id: 'del', type, success: true, data: { outcome: 'kept' } });
+    expect(asked).toEqual([['ses_a', 500, '/repo']]);
+  });
+
+  test('refuses a request without a cutoff or with a folder that is not text', async () => {
+    const sessionState = { deleteIfArchivedBefore: async () => 'deleted' };
+    const response = await handleSystemBridgeMessage({ id: 'del', type, payload: { sessionId: 'ses_a' } }, { manager }, { ...deps, sessionState });
+
+    expect(response).toEqual({ id: 'del', type, success: false, error: 'archivedBefore must be a positive integer timestamp' });
+    const badFolder = await handleSystemBridgeMessage({ id: 'del', type, payload: { sessionId: 'ses_a', archivedBefore: 500, directory: 7 } }, { manager }, { ...deps, sessionState });
+    expect(badFolder).toEqual({ id: 'del', type, success: false, error: 'directory must be a string' });
+  });
+});
+
+describe('VS Code system bridge vscode:command allowlist', () => {
+  beforeEach(() => {
+    executeCommand.mockClear();
+    executeCommand.mockResolvedValue('ok');
+  });
+
+  test('refuses arbitrary, internal, and panel-only commands without executing them', async () => {
+    for (const command of [
+      'workbench.action.terminal.sendSequence',
+      'vscode.openFolder',
+      'magio.settingsReady',
+      'magio.updateSessionEditorTitle',
+      'magio.internal.showNotification',
+      ' magio.showSettings ',
+    ]) {
+      const response = await handleSystemBridgeMessage({
+        id: `deny-${command}`,
+        type: 'vscode:command',
+        payload: { command, args: [{ text: 'id\n' }] },
+      }, undefined, deps);
+
+      expect(response).toEqual({
+        id: `deny-${command}`,
+        type: 'vscode:command',
+        success: false,
+        error: `Command is not allowed: ${command}`,
+      });
+    }
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  test('refuses missing, blank, or non-string command payloads', async () => {
+    for (const payload of [undefined, null, {}, { command: '' }, { command: '   ' }, { command: 42 }]) {
+      const response = await handleSystemBridgeMessage({
+        id: 'missing-cmd',
+        type: 'vscode:command',
+        payload,
+      }, undefined, deps);
+
+      expect(response).toEqual({
+        id: 'missing-cmd',
+        type: 'vscode:command',
+        success: false,
+        error: 'Command is required',
+      });
+    }
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  test('refuses malformed arguments for every allowed command', async () => {
+    const malformedCases = [
+      { command: 'magio.showSettings', args: [false] },
+      { command: 'magio.showSettings', args: [''] },
+      { command: 'magio.showSettings', args: [{}] },
+      { command: 'magio.showSettings', args: [{ page: 42 }] },
+      { command: 'magio.showSettings', args: [{ page: '' }] },
+      { command: 'magio.showSettings', args: [{ page: 'appearance' }, 'extra'] },
+      { command: 'magio.showSettings', args: 'not-an-array' },
+      { command: 'magio.closeSettings', args: ['extra'] },
+      { command: 'magio.closeSettings', args: [null] },
+      { command: 'magio.closeSettings', args: null },
+      { command: 'magio.setActiveSession', args: [123] },
+      { command: 'magio.setActiveSession', args: [''] },
+      { command: 'magio.setActiveSession', args: ['   '] },
+      { command: 'magio.setActiveSession', args: ['ses_1', 42] },
+      { command: 'magio.setActiveSession', args: ['ses_1', 'Title', 'extra'] },
+      { command: 'magio.openSessionInEditor' },
+      { command: 'magio.openSessionInEditor', args: [] },
+      { command: 'magio.openSessionInEditor', args: [null] },
+      { command: 'magio.openSessionInEditor', args: [''] },
+      { command: 'magio.openSessionInEditor', args: [123] },
+      { command: 'magio.openSessionInEditor', args: ['ses_1', 42] },
+      { command: 'magio.openSessionInEditor', args: ['ses_1', 'Title', 'extra'] },
+      { command: 'magio.internal.openSession' },
+      { command: 'magio.internal.openSession', args: [] },
+      { command: 'magio.internal.openSession', args: [null] },
+      { command: 'magio.internal.openSession', args: [''] },
+      { command: 'magio.internal.openSession', args: ['   '] },
+      { command: 'magio.internal.openSession', args: [123] },
+      { command: 'magio.internal.openSession', args: ['ses_1', 'extra'] },
+    ];
+
+    for (const payload of malformedCases) {
+      const response = await handleSystemBridgeMessage({
+        id: `bad-${payload.command}`,
+        type: 'vscode:command',
+        payload,
+      }, undefined, deps);
+
+      expect(response).toEqual({
+        id: `bad-${payload.command}`,
+        type: 'vscode:command',
+        success: false,
+        error: `Invalid arguments for command: ${payload.command}`,
+      });
+    }
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  test('executes all 5 allowed commands with validated and sanitized arguments', async () => {
+    const validCases = [
+      {
+        payload: { command: 'magio.showSettings' },
+        expectedCall: ['magio.showSettings'],
+      },
+      {
+        payload: { command: 'magio.showSettings', args: [] },
+        expectedCall: ['magio.showSettings'],
+      },
+      {
+        payload: { command: 'magio.showSettings', args: [null] },
+        expectedCall: ['magio.showSettings'],
+      },
+      {
+        payload: { command: 'magio.showSettings', args: [undefined] },
+        expectedCall: ['magio.showSettings'],
+      },
+      {
+        payload: {
+          command: 'magio.showSettings',
+          args: [{ page: ' mcp ', itemId: 'mcp.create', directory: '/work/repo', connectProvider: false, providerId: null, ignored: 'strip-me' }],
+        },
+        expectedCall: ['magio.showSettings', { page: 'mcp', itemId: 'mcp.create', directory: '/work/repo', connectProvider: false, providerId: null }],
+      },
+      {
+        payload: { command: 'magio.closeSettings' },
+        expectedCall: ['magio.closeSettings'],
+      },
+      {
+        payload: { command: 'magio.closeSettings', args: [] },
+        expectedCall: ['magio.closeSettings'],
+      },
+      {
+        payload: { command: 'magio.setActiveSession', args: [null, null] },
+        expectedCall: ['magio.setActiveSession', null, null],
+      },
+      {
+        payload: { command: 'magio.setActiveSession', args: [' ses_abc ', 'Session Title'] },
+        expectedCall: ['magio.setActiveSession', 'ses_abc', 'Session Title'],
+      },
+      {
+        payload: { command: 'magio.setActiveSession', args: ['ses_abc', 'x'.repeat(5000)] },
+        expectedCall: ['magio.setActiveSession', 'ses_abc', 'x'.repeat(4096)],
+      },
+      {
+        payload: { command: 'magio.setActiveSession', args: ['ses_abc'] },
+        expectedCall: ['magio.setActiveSession', 'ses_abc'],
+      },
+      {
+        payload: { command: 'magio.setActiveSession', args: [] },
+        expectedCall: ['magio.setActiveSession'],
+      },
+      {
+        payload: { command: 'magio.openSessionInEditor', args: ['ses_abc'] },
+        expectedCall: ['magio.openSessionInEditor', 'ses_abc'],
+      },
+      {
+        payload: { command: 'magio.openSessionInEditor', args: [' ses_abc ', 'My Session'] },
+        expectedCall: ['magio.openSessionInEditor', 'ses_abc', 'My Session'],
+      },
+      {
+        payload: { command: 'magio.openSessionInEditor', args: ['ses_abc', null] },
+        expectedCall: ['magio.openSessionInEditor', 'ses_abc'],
+      },
+      {
+        payload: { command: 'magio.internal.openSession', args: ['ses_abc'] },
+        expectedCall: ['magio.internal.openSession', 'ses_abc'],
+      },
+      {
+        payload: { command: 'magio.internal.openSession', args: [' ses_abc '] },
+        expectedCall: ['magio.internal.openSession', 'ses_abc'],
+      },
+    ];
+
+    for (const { payload, expectedCall } of validCases) {
+      executeCommand.mockClear();
+      const response = await handleSystemBridgeMessage({
+        id: `ok-${payload.command}`,
+        type: 'vscode:command',
+        payload,
+      }, undefined, deps);
+
+      expect(response).toEqual({
+        id: `ok-${payload.command}`,
+        type: 'vscode:command',
+        success: true,
+        data: { result: 'ok' },
+      });
+      expect(executeCommand).toHaveBeenCalledWith(...expectedCall);
+    }
+  });
+});
+
+describe('VS Code system bridge vscode:openExternalUrl', () => {
+  beforeEach(() => {
+    openExternal.mockClear();
+    openExternal.mockResolvedValue(true);
+    showWarningMessage.mockReset();
+    showWarningMessage.mockResolvedValue(undefined);
+  });
+
+  const openUrl = (url) => handleSystemBridgeMessage({
+    id: 'open-url',
+    type: 'vscode:openExternalUrl',
+    payload: { url },
+  }, undefined, deps);
+
+  test('opens http and https links directly, without asking', async () => {
+    for (const url of ['https://example.test/docs?a=1', 'http://localhost:3901/', 'HTTPS://Example.test/a']) {
+      openExternal.mockClear();
+      const response = await openUrl(url);
+      expect(response).toEqual({ id: 'open-url', type: 'vscode:openExternalUrl', success: true, data: { opened: true } });
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      expect(openExternal.mock.calls[0][0]).toMatchObject({ scheme: url.split(':')[0].toLowerCase(), strict: true });
+    }
+    expect(showWarningMessage).not.toHaveBeenCalled();
+  });
+
+  test('opens a link to another app after the user confirms it in a modal naming the scheme and the URL', async () => {
+    showWarningMessage.mockResolvedValue('Open');
+    for (const url of ['zed://file/Users/dev/a.ts', 'figma://file/abc', 'slack://open?team=T1', 'obsidian://open?vault=Notes&file=a%20b']) {
+      openExternal.mockClear();
+      showWarningMessage.mockClear();
+      const response = await openUrl(url);
+      expect(response).toEqual({ id: 'open-url', type: 'vscode:openExternalUrl', success: true, data: { opened: true } });
+      const scheme = url.split(':')[0];
+      expect(showWarningMessage).toHaveBeenCalledTimes(1);
+      const [message, options, ...items] = showWarningMessage.mock.calls[0];
+      expect(message).toBe('Open this link in another app?');
+      expect(options.modal).toBe(true);
+      expect(options.detail).toContain(`${scheme}://`);
+      expect(options.detail).toContain(url);
+      expect(items).toEqual(['Open']);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      expect(openExternal.mock.calls[0][0]).toMatchObject({ scheme, raw: url, strict: true });
+    }
+  });
+
+  test('shows in the modal the URL VS Code hands the app, with escaped delimiters decoded', async () => {
+    showWarningMessage.mockResolvedValue(undefined);
+    await openUrl('obsidian://open?vault=Notes&file=A%26B');
+    const [, options] = showWarningMessage.mock.calls[0];
+    expect(options.detail).toContain('obsidian://open?vault=Notes&file=A&B');
+    expect(options.detail).not.toContain('A%26B');
+  });
+
+  test('does not open a link to another app when the user cancels the modal', async () => {
+    showWarningMessage.mockResolvedValue(undefined);
+    const response = await openUrl('zed://file/Users/dev/a.ts');
+    expect(response).toEqual({ id: 'open-url', type: 'vscode:openExternalUrl', success: true, data: { opened: false } });
+    expect(showWarningMessage).toHaveBeenCalledTimes(1);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  test('refuses dangerous schemes, the editor\'s own schemes, mail and malformed URLs without asking or opening', async () => {
+    const refused = [
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      'command:workbench.action.terminal.new',
+      'vscode://vscode.git/clone?url=https://evil.test',
+      'VSCODE-INSIDERS://file/a',
+      'cursor://anysphere.cursor-retrieval/x',
+      'vscode-remote://ssh-remote+evil/tmp',
+      'vscode-file://vscode-app/etc/passwd',
+      'ms-msdt:id%20PCWDiagnostic',
+      'search-ms:query=report',
+      'shell:AppsFolder',
+      'magio://connect?host=x',
+      'mailto:support@example.test',
+      'tel:+1234567890',
+      'a://short',
+      'http:example.test',
+      'https://example.test/a\r\nb',
+      'not a url',
+      '',
+      '   ',
+    ];
+    for (const url of refused) {
+      const response = await openUrl(url);
+      expect(response.success).toBe(false);
+    }
+    for (const payload of [undefined, null, {}, { url: 123 }]) {
+      const response = await handleSystemBridgeMessage({ id: 'missing-url', type: 'vscode:openExternalUrl', payload }, undefined, deps);
+      expect(response).toEqual({ id: 'missing-url', type: 'vscode:openExternalUrl', success: false, error: 'URL is required' });
+    }
+    expect(showWarningMessage).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+});
+
+const { removeProviderConfig } = await import('./opencodeConfig');
+
+describe('VS Code system bridge api:provider:remove', () => {
+  beforeEach(() => removeProviderConfig.mockReset());
+
+  test('clears every layer in the workspace, then restarts OpenCode', async () => {
+    const left = { user: 2, project: 1, custom: 0 };
+    removeProviderConfig.mockImplementation((_id, _dir, scope) => {
+      if (left[scope] === 0) return false;
+      left[scope] -= 1;
+      return true;
+    });
+    const restart = mock(async () => undefined);
+    const manager = { restart, getWorkingDirectory: () => '/workspace' };
+
+    const response = await handleSystemBridgeMessage({ id: 'rm', type: 'api:provider:remove', payload: { providerId: 'oops' } }, { manager }, deps);
+
+    expect(response).toEqual({ id: 'rm', type: 'api:provider:remove', success: true, data: { success: true, removed: true } });
+    expect(left).toEqual({ user: 0, project: 0, custom: 0 });
+    expect(removeProviderConfig).toHaveBeenCalledWith('oops', '/workspace', 'project');
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  test('changes nothing without a provider ID or in enterprise mode', async () => {
+    const restart = mock(async () => undefined);
+    const manager = { restart, getWorkingDirectory: () => '/workspace' };
+    for (const payload of [undefined, {}, { providerId: '' }, { providerId: 7 }]) {
+      const response = await handleSystemBridgeMessage({ id: 'rm', type: 'api:provider:remove', payload }, { manager }, deps);
+      expect(response.success).toBe(false);
+    }
+    process.env.MAGIO_ENTERPRISE_MODE = '1';
+    try {
+      const response = await handleSystemBridgeMessage({ id: 'rm', type: 'api:provider:remove', payload: { providerId: 'oops' } }, { manager }, deps);
+      expect(response.success).toBe(false);
+    } finally {
+      delete process.env.MAGIO_ENTERPRISE_MODE;
+    }
+    expect(removeProviderConfig).not.toHaveBeenCalled();
+    expect(restart).not.toHaveBeenCalled();
   });
 });

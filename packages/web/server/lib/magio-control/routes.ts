@@ -1,5 +1,5 @@
 import express from 'express';
-import { MAGIO_TERMINAL_ACTIONS } from './actions.js';
+import { MAGIO_PROJECT_ACTIONS_ACTIONS, MAGIO_TERMINAL_ACTIONS } from './actions.js';
 import { asControlError } from './error.js';
 import type { Application } from '../shared/http-contracts.js';
 import type { ControlInput } from './contracts.js';
@@ -21,7 +21,10 @@ interface ControlRequestFields {
 const isAction = (value: unknown): value is string => typeof value === 'string';
 const isControlInput = (value: unknown): value is ControlInput => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-const AGENT_TOOL_ONLY_ACTIONS = new Set(MAGIO_TERMINAL_ACTIONS);
+const AGENT_TOOL_ONLY_ACTIONS = new Map<string, string>([
+  ...MAGIO_TERMINAL_ACTIONS.map((action): [string, string] => [action, 'magio_terminal']),
+  ...MAGIO_PROJECT_ACTIONS_ACTIONS.map((action): [string, string] => [action, 'magio_actions']),
+]);
 
 export const registerMagioControlRoutes = (app: Application, { controlService, laterPages = null }: ControlRoutesOptions) => {
   app.post('/api/magio/control', express.json({ limit: '1mb' }), async (req, res) => {
@@ -34,8 +37,9 @@ export const registerMagioControlRoutes = (app: Application, { controlService, l
     try {
       const body: ControlRequestFields | undefined = req.body == null ? undefined : Object(req.body);
       const action = isAction(body?.action) ? body.action : '';
-      if (AGENT_TOOL_ONLY_ACTIONS.has(action)) {
-        return res.status(403).json({ error: `${action} is available only to agents through the magio_terminal tool` });
+      const agentTool = AGENT_TOOL_ONLY_ACTIONS.get(action);
+      if (agentTool) {
+        return res.status(403).json({ error: `${action} is available only to agents through the ${agentTool} tool` });
       }
       const requestInput = body?.input;
       const input = isControlInput(requestInput)

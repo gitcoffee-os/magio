@@ -1,11 +1,13 @@
 import { getRuntimeUrlResolver } from './runtime-url';
+import { notificationPropertiesSchema } from './notifications/notificationShapes';
 import { runtimeFetch } from './runtime-fetch';
 import { useAuthSessionStore, waitForAuthSession } from './runtime-auth-expiry';
 import { getRuntimeExtraHeadersSync } from './runtime-auth';
 import { isCapacitorApp } from './platform';
 import { isRelayModeActive } from './relay/runtime-tunnel';
 import { subscribeRuntimeEndpointChanged } from './runtime-switch';
-import { isVSCodeRuntime } from './desktop';
+import { isDesktopShell, isVSCodeRuntime } from './desktop';
+import { buildControlStreamQuery, controlStreamSilenceLimitMs } from './controlStreamHeartbeat';
 import { canDriveBrowserPage } from './browser/hostCapability';
 import { parseBrowserControlEvent, type BrowserControlEvent } from './browser/controlEvents';
 import { messageQueueUpdatedEventSchema, type MessageQueueUpdatedEvent } from '@/stores/messageQueueStore';
@@ -20,6 +22,8 @@ import { z } from 'zod';
 import { trackedItemRecordsSchema } from './trackedItems/model';
 import type { SyncEvent } from './opencode/events';
 import { classifyStreamPayload } from '@/sync/event-pipeline';
+import { dispatchAppearanceChangedEvent, type AppearanceChangedEvent } from './appearanceEvents';
+import { signalEventFor, type SignalEvent } from './magioSignalEvents';
 
 type ScheduledTaskRanEvent = {
   type: 'scheduled-task-ran';
@@ -83,20 +87,7 @@ const browserProviderResetSchema = z.object({
 });
 type BrowserProviderResetEvent = { type: 'browser-provider-reset' } & z.infer<typeof browserProviderResetSchema>;
 
-type SourceControlProvidersChangedEvent = { type: 'source-control-providers-changed' };
-
-type TrackerProvidersChangedEvent = { type: 'tracker-providers-changed' };
-
-type QuotaProvidersChangedEvent = { type: 'quota-providers-changed' };
-type QuotaCredentialsChangedEvent = { type: 'quota-credentials-changed' };
-
-type GuestsChangedEvent = { type: 'guests-changed' };
-
-type GuestMarksChangedEvent = { type: 'guest-marks-changed' };
-
 type GuestServiceEvent = { type: 'guest-service-event'; guestId: string; topic: string; data: JsonValue };
-
-type ThemesChangedEvent = { type: 'themes-changed' };
 
 const limitFailoverSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -105,6 +96,7 @@ const limitFailoverSchema = z.discriminatedUnion('kind', [
     providerId: z.string().min(1),
     fromAccount: z.string().nullable(),
     toAccount: z.string().min(1),
+    borrowed: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal('model'),
@@ -138,16 +130,7 @@ const routingDecisionSchema = z.object({
   error: z.string().optional(),
 });
 
-const routingPermissionHeldSchema = z.object({
-  permissionId: z.string().min(1),
-  sessionId: z.string().min(1),
-  directory: z.string().nullable().default(null),
-  score: z.number(),
-  kind: z.string().nullable(),
-});
-
 const routingSafetySkippedSchema = z.object({
-  permissionId: z.string().min(1),
   sessionId: z.string().min(1),
   directory: z.string().nullable().default(null),
   error: z.string(),
@@ -155,11 +138,8 @@ const routingSafetySkippedSchema = z.object({
 
 type RoutingUpdatedEvent = { type: 'routing-updated' } & z.infer<typeof routingUpdatedSchema>;
 type RoutingDecisionEvent = { type: 'routing-decision'; decision: z.infer<typeof routingDecisionSchema> };
-type RoutingPermissionHeldEvent = { type: 'routing-permission-held' } & z.infer<typeof routingPermissionHeldSchema>;
 type RoutingSafetySkippedEvent = { type: 'routing-safety-skipped' } & z.infer<typeof routingSafetySkippedSchema>;
 
-export type PermissionPolicySyncEvent = Extract<SyncEvent, { type: 'magio.permission-auto-accept' | 'magio.permission-left-for-user' }>;
-type PermissionPolicyEvent = { type: 'permission-policy'; event: PermissionPolicySyncEvent };
 
 const CONTROL_STREAM_SYNC_TYPES = new Set([
   'magio:page-waiting',
@@ -193,19 +173,8 @@ const eventStreamReadySchema = z.object({ connectionId: z.string().min(1).option
 const sourceControlActivitySchema = z.object({ directory: z.string().min(1) });
 const spaceStreamConnectedSchema = z.object({ spaceId: z.string().regex(/^[0-9a-f]{12}$/), status: z.literal('connected') });
 
-const notificationPropertiesSchema = z.object({
-  title: z.string().optional(),
-  body: z.string().optional(),
-  tag: z.string().optional(),
-  kind: z.string().optional(),
-  sessionId: z.string().optional(),
-  directory: z.string().optional(),
-  requireHidden: z.boolean().optional(),
-  showWhenFocused: z.boolean().optional(),
-  toastOnly: z.boolean().optional(),
-});
-
 type MagioEvent =
+  | AppearanceChangedEvent
   | { type: 'terminal-sessions-changed' }
   | { type: 'notification'; payload: z.infer<typeof notificationPropertiesSchema> }
   | { type: 'event-stream-ready'; connectionId: string | null }
@@ -213,19 +182,16 @@ type MagioEvent =
   | { type: 'source-control-activity'; directory: string }
   | RoutingUpdatedEvent
   | RoutingDecisionEvent
-  | RoutingPermissionHeldEvent
   | RoutingSafetySkippedEvent
   | MessageQueueUpdatedEvent
   | AutoReviewUpdatedEvent
   | PrWatchUpdatedEvent
   | ExtensionWaitsUpdatedEvent
   | LaterPagesUpdatedEvent
-  | PermissionPolicyEvent
   | ControlStreamSyncEnvelope
   | { type: 'session-warming'; snapshot: SessionWarmingSnapshot }
   | { type: 'session-todos'; event: SessionTodosEvent }
   | { type: 'space-queue-stream'; spaceId: string }
-  | { type: 'space-permission-stream'; spaceId: string }
   | ScheduledTaskRanEvent
   | SessionCreatedEvent
   | WorktreeChangedEvent
@@ -233,14 +199,8 @@ type MagioEvent =
   | FileOpenRequestEvent
   | PlanOpenRequestEvent
   | BrowserProviderResetEvent
-  | SourceControlProvidersChangedEvent
-  | TrackerProvidersChangedEvent
-  | QuotaProvidersChangedEvent
-  | QuotaCredentialsChangedEvent
-  | GuestsChangedEvent
-  | GuestMarksChangedEvent
+  | SignalEvent
   | GuestServiceEvent
-  | ThemesChangedEvent
   | LimitFailoverEvent
   | ProjectContextChangedEvent
   | SharePageChangedEvent
@@ -266,7 +226,6 @@ const listeners = new Set<Listener>();
 let readyEvent: Extract<MagioEvent, { type: 'event-stream-ready' }> | null = null;
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
-const HEARTBEAT_TIMEOUT_MS = 45_000;
 
 const clearHeartbeatTimer = () => {
   if (!heartbeatTimer) {
@@ -321,8 +280,9 @@ const connectFetchStream = (canControlBrowser: boolean) => {
   void (async () => {
     try {
       const response = await runtimeFetch('/api/magio/events', {
-        query: canControlBrowser ? { browser: '1' } : undefined,
+        query: buildControlStreamQuery(canControlBrowser),
         headers: { Accept: 'text/event-stream' },
+        credentials: 'include',
         signal: controller.signal,
       });
       if (controller.signal.aborted) {
@@ -381,7 +341,7 @@ const resetHeartbeatTimer = () => {
   heartbeatTimer = setTimeout(() => {
     cleanupSource();
     scheduleReconnect();
-  }, HEARTBEAT_TIMEOUT_MS);
+  }, controlStreamSilenceLimitMs());
 };
 
 const parseEnvelope = (raw: string): { type: string; properties: unknown } | null => {
@@ -410,15 +370,6 @@ const getEventProperties = (properties: unknown): Record<string, unknown> | null
 };
 
 const guestServiceEventSchema = z.object({ guestId: z.string().min(1), topic: z.string().min(1), data: z.json() });
-
-const signalEvents = new Map<string, MagioEvent>([
-  ['magio:source-control-providers-changed', { type: 'source-control-providers-changed' }],
-  ['magio:tracker-providers-changed', { type: 'tracker-providers-changed' }],
-  ['magio:quota-providers-changed', { type: 'quota-providers-changed' }],
-  ['magio:quota-credentials-changed', { type: 'quota-credentials-changed' }],
-  ['magio:guests-changed', { type: 'guests-changed' }],
-  ['magio:guest-marks-changed', { type: 'guest-marks-changed' }],
-]);
 
 const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) => {
   if (envelope.type === 'magio:terminal-sessions-changed') {
@@ -495,16 +446,6 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  if (envelope.type === 'magio:permission-auto-accept.updated' || envelope.type === 'magio:permission-auto-accept.left-for-user') {
-    const classified = classifyStreamPayload(envelope, undefined);
-    if (classified.kind !== 'events') return;
-    for (const { event } of classified.events) {
-      if (event.type !== 'magio.permission-auto-accept' && event.type !== 'magio.permission-left-for-user') continue;
-      for (const listener of listeners) listener({ type: 'permission-policy', event });
-    }
-    return;
-  }
-
   if (CONTROL_STREAM_SYNC_TYPES.has(envelope.type)) {
     const classified = classifyStreamPayload(envelope, undefined);
     if (classified.kind !== 'events') return;
@@ -533,12 +474,6 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  if (envelope.type === 'magio:space-permission-stream') {
-    const parsed = spaceStreamConnectedSchema.safeParse(envelope.properties);
-    if (parsed.success) for (const listener of listeners) listener({ type: 'space-permission-stream', spaceId: parsed.data.spaceId });
-    return;
-  }
-
   if (envelope.type === 'magio:heartbeat') {
     return;
   }
@@ -552,12 +487,6 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
   if (envelope.type === 'magio:routing.decision') {
     const parsed = routingDecisionSchema.safeParse(envelope.properties);
     if (parsed.success) for (const listener of listeners) listener({ type: 'routing-decision', decision: parsed.data });
-    return;
-  }
-
-  if (envelope.type === 'magio:routing.permission-held') {
-    const parsed = routingPermissionHeldSchema.safeParse(envelope.properties);
-    if (parsed.success) for (const listener of listeners) listener({ type: 'routing-permission-held', ...parsed.data });
     return;
   }
 
@@ -585,7 +514,7 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  const signal = signalEvents.get(envelope.type);
+  const signal = signalEventFor(envelope.type);
   if (signal) {
     for (const listener of listeners) listener(signal);
     return;
@@ -598,10 +527,7 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  if (envelope.type === 'magio:themes-changed') {
-    for (const listener of listeners) listener({ type: 'themes-changed' });
-    return;
-  }
+  if (dispatchAppearanceChangedEvent(envelope, listeners)) return;
 
   if (envelope.type === 'magio:limit-failover') {
     const parsed = limitFailoverSchema.safeParse(envelope.properties);
@@ -738,14 +664,14 @@ const connect = () => {
   cleanupSource();
 
   const canControlBrowser = canDriveBrowserPage();
-  if (isRelayModeActive() || (Object.keys(getRuntimeExtraHeadersSync()).length > 0 && isCapacitorApp())) {
+  if (isDesktopShell() || isRelayModeActive() || (Object.keys(getRuntimeExtraHeadersSync()).length > 0 && isCapacitorApp())) {
     connectFetchStream(canControlBrowser);
     return;
   }
   if (typeof EventSource !== 'function') return;
   const source = new EventSource(getRuntimeUrlResolver().sse(
     '/api/magio/events',
-    canControlBrowser ? { browser: '1' } : undefined,
+    buildControlStreamQuery(canControlBrowser),
   ));
   source.onopen = () => {
     if (eventSource !== source) return;

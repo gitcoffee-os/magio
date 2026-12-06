@@ -8,7 +8,7 @@ const operatorChildLinkSchema = z.object({
   magio: z.object({ kind: z.literal('operator-child'), parentID: z.string().min(1) }),
 });
 
-const OPERATOR_CHILD_DENIED_TOOLS = new Set(['question', 'magio_secret']);
+const OPERATOR_CHILD_RULES = new Map([['question', 'deny'], ['magio_secret', 'deny'], ['magio_report', 'allow']]);
 
 const magioSchema = z.object({ magio: z.record(z.string(), z.json()) });
 
@@ -21,10 +21,10 @@ export const isOperatorChildSession = (session: Session | null | undefined): boo
 );
 
 export const metadataAfterTakeOver = (metadata: Metadata, now: number): Metadata => {
-  const { kind: _kind, parentID: _parentID, ...namespace } = magioSchema.safeParse(metadata).data?.magio ?? {};
+  const { kind: _kind, parentID: _parentID, report: _report, ...namespace } = magioSchema.safeParse(metadata).data?.magio ?? {};
   return withSessionWorkState({ ...metadata, magio: namespace }, 'open', now);
 };
 
 export const permissionsAfterTakeOver = (permissions: PermissionRuleset | undefined): PermissionRuleset => (
-  (permissions ?? []).filter((rule) => !(OPERATOR_CHILD_DENIED_TOOLS.has(rule.action) && rule.resource === '*' && rule.effect === 'deny'))
+  (permissions ?? []).filter((rule) => !(rule.resource === '*' && OPERATOR_CHILD_RULES.get(rule.action) === rule.effect))
 );

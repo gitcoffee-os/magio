@@ -59,7 +59,7 @@ What the bridge gives and what it does not:
 Chat scroll on the phone:
 
 - A programmatic `scrollTop` change does not release end-follow, so
-  LegendList never compensates; dispatch
+  the transcript engine never compensates; dispatch
   `new WheelEvent('wheel', { deltaY: -100 })` on the chat scroller first.
 - `location.reload()` remounts the scroller; look it up on every frame
   instead of keeping the element.

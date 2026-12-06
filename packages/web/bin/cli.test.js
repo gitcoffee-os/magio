@@ -1753,6 +1753,33 @@ describe('lifecycle commands with unmanaged explicit ports', () => {
     });
   });
 
+  it('restart starts the server with the launch settings it was started with, not the restarting shell\'s', async () => {
+    await withTempMagioDataDir(async () => {
+      const server = await startMockMagioServer();
+      const { getRunDir } = await import('./lib/cli-paths.js');
+      fs.mkdirSync(getRunDir(), { recursive: true });
+      fs.writeFileSync(path.join(getRunDir(), `magio-${server.port}.json`), JSON.stringify({
+        port: server.port,
+        launchMode: 'daemon',
+        launchEnv: { MAGIO_NODE_BINARY: '/opt/node22/bin/node' },
+      }));
+      const served = [];
+      try {
+        await captureStdout(() => commands.restart.call({
+          stop: async () => {},
+          serve: async (options) => {
+            served.push(process.env.MAGIO_NODE_BINARY);
+            return options.port;
+          },
+        }, { explicitPort: true, port: server.port, host: '127.0.0.1', json: true }));
+        expect(served).toEqual(['/opt/node22/bin/node']);
+        expect(process.env.MAGIO_NODE_BINARY).toBeUndefined();
+      } finally {
+        await server.close();
+      }
+    });
+  });
+
   it('restart --port restarts a live unmanaged server through the shared explicit-port discovery path', async () => {
     await withTempMagioDataDir(async () => {
       const server = await startMockMagioServer();

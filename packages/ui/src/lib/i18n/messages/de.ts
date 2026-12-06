@@ -12,10 +12,13 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { browserAuthI18n } from './browser-auth.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { themePackageI18n } from './theme-package.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -24,7 +27,9 @@ import { settingsHintsI18n } from './settings-hints.i18n';
 import { usageStatsI18n } from './usage-stats.i18n';
 import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
+import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
 import { consoleBudgetsI18n } from './console-budgets.i18n';
@@ -34,6 +39,7 @@ import { receivedPagesI18n } from './received-pages.i18n';
 import { memoryDreamingI18n } from './memory-dreaming.i18n';
 import { usageToolI18n } from './usage-tool.i18n';
 import { externalOpenCodePluginI18n } from './external-opencode-plugin.i18n';
+import { enterpriseAgentPolicyI18n } from './enterprise-agent-policy.i18n';
 import { magioToolsLayoutI18n } from './magio-tools-layout.i18n';
 import { magioToolOutputI18n } from './magio-tool-output.i18n';
 import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
@@ -61,10 +67,17 @@ import { mcpGridI18n } from './mcp-grid.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
+import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
+import { chatExchangeI18n } from './chat-exchange.i18n';
+import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -114,21 +127,24 @@ export const dict = {
   'sessions.aiRename.noSmallModel': 'Benötigt ein Small Model. Melde dich bei einem Modellanbieter an oder wähle eines unter Einstellungen → Sitzungen.',
   'commitComparison.mode': 'Commit',
   'pullRequestComparison.select': 'Pull Request auswählen',
+  'pullRequestComparison.searchShort': 'Pull Requests durchsuchen',
   'pullRequestComparison.pickAbove': 'Wähle oben einen Pull Request',
   'pullRequestComparison.diffUnavailable': "{provider} stellt keine Diffs von Pull Requests bereit, daher lassen sie sich hier weder anzeigen noch durchgehen",
   'pullRequestComparison.partial': 'Einige Pull Requests konnten nicht geladen werden',
   'commitComparison.select': 'Commit auswählen',
+  'commitComparison.branchDividerSingle': 'Oben: der Commit, der nur in {branch} ist. Unten: schon in {base}.',
+  'commitComparison.branchDividerPlural': 'Oben: {count} Commits, die nur in {branch} sind. Unten: schon in {base}.',
+  'commitComparison.backToList': 'Zurück zu den Commits',
   'commitComparison.search': 'Commits suchen...',
   'commitComparison.loadError': 'Commits konnten nicht geladen werden',
   'commitComparison.noCommits': 'Keine Commits gefunden',
   'commitComparison.emptyDiff': 'Keine Änderungen in diesem Commit',
-  'chat.liveActivity.title': 'Aktivität',
-  'chat.liveActivity.moreRows': '+{count} weitere',
   'chat.liveActivity.changedFile': '{count} Datei geändert',
   'chat.liveActivity.changedFiles': '{count} Dateien geändert',
-  'chat.liveActivity.explored': 'Codebasis untersucht',
+  'chat.liveActivity.working': 'Arbeitet…',
   'chat.liveActivity.ranCommand': '{count} Befehl ausgeführt',
   'chat.liveActivity.ranCommands': '{count} Befehle ausgeführt',
+  'chat.liveActivity.explored': 'Codebasis untersucht',
   'chat.liveActivity.researched': 'Im Web recherchiert',
   'chat.liveActivity.usedSubagent': '{count} Unteragent eingesetzt',
   'chat.liveActivity.usedSubagents': '{count} Unteragenten eingesetzt',
@@ -164,7 +180,7 @@ export const dict = {
   'gitView.hydration.identity': 'Identität für diesen Server',
   'gitView.hydration.authorizationNeeded': 'Einige Submodule oder LFS-Dateien liegen auf Servern, die Magio noch nicht erreicht. Wähle für jeden eine Identität und lade dann erneut herunter.',
   'gitView.hydration.chooseEndpoint': 'Server wählen',
-  'gitView.hydration.lfsMissing': 'Git LFS ist nicht installiert. Installiere git-lfs und lade dann erneut herunter.',
+  'gitView.hydration.lfsMissing': 'Installiere bei Bedarf Git LFS auf dem Server. Führe git lfs install unter dem Benutzerkonto aus, unter dem Magio läuft, und lade erneut herunter.',
   'gitView.hydration.kind.submodule': 'Submodul',
   'gitView.hydration.kind.lfs': 'Git LFS',
   'gitView.hydration.status.succeeded': 'Abgeschlossen',
@@ -172,7 +188,7 @@ export const dict = {
   'gitView.hydration.status.cancelled': 'Abgebrochen',
   'gitView.hydration.status.authorization-required': 'Autorisierung erforderlich',
   'gitView.hydration.status.invalid': 'Ungültige Konfiguration',
-  'gitView.hydration.status.client-missing': 'Git LFS nicht installiert',
+  'gitView.hydration.status.client-missing': 'Git LFS muss eingerichtet werden',
   'gitView.hydration.status.not-needed': 'Nicht erforderlich',
   'gitView.publish.title': 'Veröffentlichen',
   'gitView.publish.pushTo': 'Hochladen nach…',
@@ -209,10 +225,13 @@ export const dict = {
   ...fileContentSearchI18n.de,
   ...fileEditorAidsI18n.de,
   ...htmlRenderI18n.de,
+  ...browserAuthI18n.de,
   ...documentToolbarI18n.de,
   ...uiBlocksI18n.de,
-  ...updateDialogCanaryI18n.de,
+  ...updateDialogCanaryI18n.de, ...updateIdleI18n.de,
   ...aboutReleaseNotesI18n.de,
+  ...themePackageI18n.de,
+  ...connectionUnavailableI18n.de,
   ...updateCheckErrorsI18n.de,
   ...secretRequestI18n.de,
   ...questionsInChatI18n.de,
@@ -221,7 +240,9 @@ export const dict = {
   ...usageStatsI18n.de,
   ...webSearchI18n.de,
   ...sessionWarmingI18n.de,
+  ...sessionCostI18n.de,
   ...connectionHeartbeatI18n.de,
+  ...openCodeProxyI18n.de,
   ...compactionSettingsI18n.de,
   ...heapSnapshotI18n.de,
   ...consoleBudgetsI18n.de,
@@ -231,6 +252,7 @@ export const dict = {
   ...memoryDreamingI18n.de,
   ...usageToolI18n.de,
   ...externalOpenCodePluginI18n.de,
+  ...enterpriseAgentPolicyI18n.de,
   ...magioToolsLayoutI18n.de,
   ...magioToolOutputI18n.de,
   ...opencodeToolOutputI18n.de,
@@ -257,10 +279,17 @@ export const dict = {
   ...pluginsGridI18n.de,
   ...integrationsCatalogI18n['de'],
   ...diffFindI18n['de'],
+  ...diffReviewedI18n['de'],
+  ...gitRepositoriesI18n['de'],
+  ...contextWindowI18n['de'],
   ...markdownOutlineI18n['de'],
   ...markdownGithubI18n['de'],
   ...autocompleteScopeI18n['de'],
+  ...chatExchangeI18n['de'],
+  ...integrateConflictI18n['de'],
   ...workflowsI18n['de'],
+  ...workflowsPanelI18n['de'],
+  ...workflowWebhooksI18n['de'],
   ...subagentsI18n['de'],
   ...sessionReferencesI18n['de'],
   ...guestStatusViewI18n['de'],
@@ -376,10 +405,6 @@ export const dict = {
   'mobile.menu.update': 'Aktualisieren',
   'mobile.menu.settings': 'Einstellungen',
   'mobile.sessions.newChatCta': 'Neuer Chat in {project}',
-  'mobile.sessions.dateGroup.today': 'Heute',
-  'mobile.sessions.dateGroup.yesterday': 'Gestern',
-  'mobile.sessions.dateGroup.thisWeek': 'Früher diese Woche',
-  'mobile.sessions.dateGroup.older': 'Älter',
   'mobile.sessions.section.worktrees': 'Worktrees',
   'mobile.sessions.section.otherProjects': 'Projekt wechseln',
   'mobile.sessions.section.projects': 'Projekte',
@@ -417,6 +442,7 @@ export const dict = {
   'mobile.sessions.showMore': '{count} weitere anzeigen',
   'mobile.sessions.search.section.archived': 'Archiviert',
   'mobile.sessions.clearSearchAria': 'Suche löschen',
+  'mobile.sessions.showAllAria': 'Alle Sitzungen anzeigen',
   'mobile.header.noProject': 'Projekt auswählen',
   'mobile.header.activeSession': 'Aktive Sitzung',
   'mobile.header.noSession': 'Keine aktive Sitzung',
@@ -648,6 +674,7 @@ export const dict = {
   'sessions.sidebar.header.displayMode.minimal': 'Minimal',
   'sessions.sidebar.header.displayMode.showWork': 'Bereich In Arbeit anzeigen',
   'sessions.sidebar.header.displayMode.showPinned': 'Bereich Angeheftet anzeigen',
+  'sessions.sidebar.header.displayMode.showSubagents': 'Subagent-Sitzungen anzeigen',
   'sessions.sidebar.header.displayMode.detailedZoneRows': 'Ausführliche Zeilen',
   'sessions.sidebar.header.displayMode.worktreeNameByBranch': 'Worktrees nach Branch benennen',
   'sessions.sidebar.activity.pinnedTitle': 'Angeheftet',
@@ -676,6 +703,7 @@ export const dict = {
   'sessions.sidebar.empty.noMatches.description': 'Versuchen Sie einen anderen Titel oder Branch.',
   'sessions.sidebar.activity.chatsTitle': 'Chats',
   'sessions.sidebar.activity.chatsEmpty': 'Noch keine Chats.',
+  'sessions.sidebar.timeline.noSessionsYet': 'Noch keine Sitzungen',
   'chat.chatInput.chooseProject': 'Projekt auswählen',
   'sessions.switcher.openAria': 'Sitzungswechsler öffnen',
   'header.sessionTabs.stripAria': 'Offene Sitzungen',
@@ -773,6 +801,7 @@ export const dict = {
   'sessions.sidebar.session.export.dialog.confirm': 'Exportieren',
   'sessions.sidebar.session.status.active': 'Sitzung aktiv',
   'sessions.sidebar.session.status.unread': 'Ungelesene Updates',
+  'sessions.sidebar.session.status.failed': 'Letzter Durchlauf fehlgeschlagen',
   'sessions.sidebar.session.status.backgroundSubagent': 'Subagent läuft im Hintergrund',
   'sessions.sidebar.session.status.backgroundCommand': 'Befehl läuft im Hintergrund',
   'sessions.sidebar.session.status.backgroundImage': 'Bild wird im Hintergrund erstellt',
@@ -781,6 +810,8 @@ export const dict = {
   'sessions.sidebar.session.status.pinned': 'Angeheftete Sitzung',
   'sessions.sidebar.session.status.permissionRequired': 'Berechtigung erforderlich',
   'sessions.sidebar.session.status.questionPending': 'Ausstehende Frage',
+  'sessions.sidebar.session.status.permissionRequiredOpen': 'Berechtigung erforderlich. Öffnet die Sitzung, die fragt',
+  'sessions.sidebar.session.status.questionPendingOpen': 'Ausstehende Frage. Öffnet die Sitzung, die fragt',
   'sessions.sidebar.session.status.activeFor': 'Seit {duration} aktiv',
   'sessions.sidebar.session.status.lastTurnDuration': 'Letzter Durchlauf dauerte {duration}',
   'sessions.sidebar.session.subsessions.collapse': 'Untersitzungen einklappen',
@@ -917,11 +948,13 @@ export const dict = {
   'sessions.sidebar.sessionDialogs.worktree.label': 'Worktree',
   'sessions.sidebar.sessionDialogs.worktree.pathUnavailable': 'Worktree-Pfad nicht verfügbar.',
   'sessions.sidebar.sessionDialogs.worktree.uncommittedWarning': 'Nicht committete Änderungen werden verworfen.',
+  'sessions.sidebar.sessionDialogs.worktree.uncommittedCheckFailedWarning': 'Nicht committete Änderungen konnten nicht geprüft werden. Sie gehen verloren.',
   'sessions.sidebar.sessionDialogs.actions.deleteRemoteBranch': 'Entfernten Branch löschen',
   'sessions.sidebar.sessionDialogs.actions.remoteBranchInfoUnavailable': 'Informationen zum entfernten Branch nicht verfügbar',
   'sessions.sidebar.sessionDialogs.actions.deleteLocalBranch': 'Lokalen Branch löschen',
   'sessions.sidebar.sessionDialogs.actions.deleting': 'Wird gelöscht…',
   'sessions.sidebar.sessionDialogs.actions.deleteWorktree': 'Worktree löschen',
+  'sessions.sidebar.sessionDialogs.actions.deleteAnyway': 'Trotzdem löschen',
   'gitView.branch.branchToMergeInto': 'Branch zum Mergen in {branch}',
   'gitView.branch.branchToRebaseOnto': 'Branch zum Rebase auf',
   'gitView.branch.create': 'Neuen Branch erstellen...',
@@ -1161,7 +1194,7 @@ export const dict = {
   'gitView.stashes.actions.pop': 'Pop',
   'gitView.stashes.actions.stashCurrent': 'Aktuelle Änderungen stashen',
   'gitView.stashes.actions.stashCurrentWithCount': '{count} Dateien stashen',
-  'gitView.stashes.confirm.drop': '{ref} verwerfen?',
+  'gitView.stashes.confirm.drop': '{name} verwerfen?',
   'gitView.stashes.description': 'Speichern, wiederherstellen und aufräumen von Git-Stashes für dieses Repository.',
   'gitView.stashes.empty.list': 'Noch keine Stashes.',
   'gitView.stashes.empty.search': 'Keine passenden Stashes gefunden.',
@@ -1225,10 +1258,12 @@ export const dict = {
   'worktree.bootstrap.toast.failed': 'Worktree-Einrichtung fehlgeschlagen',
   'worktree.bootstrap.toast.failedDescription': 'Die Worktree wurde erstellt, aber die Hintergrund-Einrichtung wurde nicht abgeschlossen.',
   'worktree.bootstrap.toast.authorizationRequired': 'Magio erreicht das Repository oder seine Submodule nicht. Richte den Zugriff unter „Repository konfigurieren“ ein und versuche es erneut.',
-  'worktree.bootstrap.toast.lfsClientMissing': 'Installiere Git LFS auf dem Server und starte die Worktree-Einrichtung erneut.',
+  'worktree.bootstrap.toast.lfsClientMissing': 'Installiere bei Bedarf Git LFS auf dem Server. Führe git lfs install auf dem Server unter dem Benutzerkonto aus, unter dem Magio läuft, und starte die Worktree-Einrichtung erneut.',
   'worktree.bootstrap.toast.invalidConfiguration': 'Pruefe die Submodule- und Git-LFS-Konfiguration des Repositorys und versuche es erneut.',
   'worktree.bootstrap.toast.repositoryTooManyFiles': 'Das Repository enthält zu viele Dateien.',
   'worktree.bootstrap.toast.branchNameConflict': 'Der Branch-Name kollidiert mit einem vorhandenen Branch: derselbe Name oder einer liegt im anderen. Benenne den Branch um und erstelle die Worktree erneut.',
+  'worktree.bootstrap.toast.submoduleSourceLocal': 'Submodule wurden nicht geladen: Magio lädt sie nur über ein Netzwerk-Remote, und dieser Worktree hat keins. Das Remote des Repositorys ist ein Ordner auf diesem Computer, es gibt kein Remote, oder der Branch verfolgt keins. Arbeite direkt im Repository-Ordner oder erstelle den Worktree von einem Branch, dessen Upstream ein Netzwerk-Remote ist.',
+  'worktree.bootstrap.toast.lfsSourceLocal': 'Git-LFS-Dateien wurden nicht geladen: Magio lädt sie nur über ein Netzwerk-Remote, und dieser Worktree hat keins. Das Remote des Repositorys ist ein Ordner auf diesem Computer, es gibt kein Remote, oder der Branch verfolgt keins. Arbeite direkt im Repository-Ordner oder erstelle den Worktree von einem Branch, dessen Upstream ein Netzwerk-Remote ist.',
   'worktree.bootstrap.toast.cancelled': 'Die Worktree-Einrichtung wurde abgebrochen. Versuche es erneut, wenn du bereit bist.',
   'worktree.bootstrap.toast.transportFailed': 'Pruefe den Repository-Zugriff und die Netzwerkverbindung und versuche es erneut.',
   'worktree.bootstrap.toast.timeoutDescription': 'Die Worktree wurde erstellt, aber die Hintergrund-Einrichtung hat ein Timeout.',
@@ -1404,6 +1439,7 @@ export const dict = {
   'contextPanel.browser.crashed': 'Diese Seite reagiert nicht mehr',
   'contextPanel.browser.crashedHint': 'Die Seite ist mehrfach abgestürzt. Lade neu, um es erneut zu versuchen.',
   'contextPanel.browser.devServers.title': 'Laufende Dev-Server',
+  'contextPanel.browser.devServers.otherFolders': 'Andere',
   'projectActions.toast.multipleServers': 'Mehrere Server gestartet — wähle einen im Browser-Panel',
   'contextPanel.browser.devServers.justStarted': 'Gerade gestartet',
   'contextPanel.browser.devServers.unavailable': 'Laufende Dev-Server konnten nicht geprüft werden.',
@@ -1413,6 +1449,7 @@ export const dict = {
   'contextPanel.browser.annotate.intro': 'Dies ist eine annotierte Auswahl aus dem integrierten Browser.',
   'contextPanel.browser.annotate.attached': 'Annotation an den Chat angehängt',
   'contextPanel.browser.annotate.noSession': 'Öffne eine Chat-Sitzung, bevor du eine Annotation anhängst',
+  'contextPanel.browser.annotate.readOnly': 'Dieser Chat ist schreibgeschützt, daher können keine Annotationen angehängt werden',
   'contextPanel.browser.annotate.noPage': 'Lade eine Seite, bevor du annotierst',
   'contextPanel.browser.annotate.failed': 'Diese Seite konnte nicht annotiert werden',
   'contextPanel.browser.annotate.tool.element': 'Element',
@@ -1421,6 +1458,7 @@ export const dict = {
   'contextPanel.browser.annotate.commentPlaceholder': 'Änderung beschreiben...',
   'contextPanel.browser.annotate.submit': 'Anhängen',
   'contextPanel.tab.closeTabAria': '{label}-Registerkarte schließen',
+  'contextPanel.tab.menu.openInMainChat': 'Im Hauptchat öffnen',
   'contextPanel.tab.menu.close': 'Schließen',
   'contextPanel.tab.menu.closeOthers': 'Andere schließen',
   'contextPanel.tab.menu.closeToLeft': 'Tabs links daneben schließen',
@@ -1500,6 +1538,7 @@ export const dict = {
   'sidebarFilesTree.toast.revealFailed': 'Pfad konnte nicht angezeigt werden',
   'sidebarFilesTree.toast.filenameRequired': 'Dateiname ist erforderlich',
   'sidebarFilesTree.toast.writeNotSupported': 'Schreiben nicht unterstützt',
+  'sidebarFilesTree.toast.createNotSupported': 'Dieser Server kann Dateien nicht sicher anlegen. Aktualisiere Magio dort, um „Neue Datei“ zu nutzen',
   'sidebarFilesTree.toast.fileCreated': 'Datei erstellt',
   'sidebarFilesTree.toast.operationFailed': 'Operation fehlgeschlagen',
   'sidebarFilesTree.toast.uploaded': 'Dateien hochgeladen',
@@ -1663,7 +1702,8 @@ export const dict = {
   'contextSidebar.tokens.cacheRead': 'Cache-Lesevorgang',
   'contextSidebar.tokens.cacheWrite': 'Cache-Schreibvorgang',
   'contextSidebar.tokens.cacheHit': 'Cache-Treffer',
-  'chat.workStatus.replyCacheHit': 'Cache-Treffer (Antwort)',
+  'chat.workStatus.replyCacheHit': 'Prompt-Cache',
+  'chat.workStatus.replyCacheHitDescription': 'Anteil des Prompts, der bei der letzten Antwort aus dem Cache gelesen wurde.',
   'contextSidebar.actions.copyJson': 'JSON kopieren',
   'contextSidebar.actions.copy': 'Kopieren',
   'contextSidebar.actions.copied': 'Kopiert',
@@ -1732,6 +1772,8 @@ export const dict = {
   'diffView.state.loadingDiff': 'Lade Diff...',
   'diffView.state.loadingChanges': 'Lade Änderungen...',
   'diffView.state.largeDiff': 'Großer Diff ({count} geänderte Zeilen)',
+  'diffView.state.largeDiffLongLines': 'Großer Diff (sehr lange Zeilen)',
+  'diffView.state.largeFile': 'Große Datei',
   'diffView.state.largeDiffDescription': 'Die Darstellung kann langsam sein. Sie können den Diff dennoch anzeigen, indem Sie unten klicken.',
   'diffView.summary.changedFilesSingle': '{count} Datei geändert',
   'diffView.summary.changedFilesPlural': '{count} Dateien geändert',
@@ -1756,6 +1798,10 @@ export const dict = {
   'diffView.layout.sideBySide': 'Ansicht nebeneinander',
   'diffView.actions.wrapLines': 'Zeilenumbruch',
   'diffView.actions.moreActions': 'Weitere Aktionen',
+  'diffView.actions.viewOptions': 'Diff-Ansichtsoptionen',
+  'gitView.sidebar.resizeAria': 'Git-Seitenleiste in der Größe ändern',
+  'gitView.commit.stagedCountSummary': '{count} vorgemerkt',
+  'gitView.commit.collapseAria': 'Commit-Formular einklappen',
   'diffView.actions.openFileInEditorAtChange': 'Diese Datei im Editor bei der Änderung öffnen',
   'diffView.actions.openFileAtFirstChangedLine': 'Diese Datei an erster geänderter Zeile öffnen',
   'diffView.actions.reviewAria': 'Änderungen überprüfen',
@@ -2147,6 +2193,9 @@ export const dict = {
   'session.githubPrPicker.empty.noPullRequestsFound': 'Keine Pull Requests gefunden',
   'session.githubPrPicker.loading.pullRequests': 'Pull Requests werden geladen...',
   'session.githubPrPicker.actions.loadMore': 'Mehr laden',
+  'session.githubPrPicker.filter.group.repository': 'Repository',
+  'session.githubPrPicker.filter.group.author': 'Autor',
+  'session.githubPrPicker.filter.clearAll': 'Filter zurücksetzen',
   'session.newWorktree.title': 'Neuer Worktree',
   'session.newWorktree.mode.newBranch': 'Neue Branch',
   'session.newWorktree.mode.existingBranch': 'Vorhandener Branch',
@@ -2287,6 +2336,8 @@ export const dict = {
   'chat.revert.toast.undo': 'Zurückgesetzt auf {preview}',
   'chat.revert.toast.redo': 'Wiederholt',
   'chat.revert.toast.restored': 'Alle Nachrichten wiederhergestellt',
+  'chat.revert.toast.filesUnchanged': 'Chat zurückgesetzt. Dateien wurden nicht geändert.',
+  'chat.revert.toast.failed': 'Zurücksetzen auf diese Nachricht fehlgeschlagen',
   'chat.toast.opencodeRestartInterrupted.title': 'Chat unterbrochen',
   'chat.toast.opencodeRestartInterrupted.description': 'OpenCode wurde neu gestartet, während noch eine Antwort lief. Senden Sie eine Nachricht, um fortzufahren.',
   'chat.toast.opencodeRestartInterrupted.autoResumeDescription': 'OpenCode wurde neu gestartet, während noch eine Antwort lief. Der Chat wird automatisch fortgesetzt; senden Sie eine Nachricht, falls nicht.',
@@ -2357,7 +2408,7 @@ export const dict = {
   'chat.btw.expandAria': 'btw-Panel ausklappen',
   'chat.btw.promoteAria': 'Als eigene Sitzung behalten',
   'chat.btw.toast.promoteFailed': 'Die btw-Sitzung konnte nicht behalten werden',
-  'chat.container.readOnlySubagentPromptBanner': 'Subagent-Sitzungen können nicht abgefragt werden.',
+  'chat.container.readOnlySubagentPromptBanner': 'An Subagent-Sitzungen können keine Nachrichten gesendet werden.',
   'chat.unifiedControls.title': 'Steuerung',
   'chat.unifiedControls.model.title': 'Modell',
   'chat.unifiedControls.model.noRecent': 'Keine kürzlichen Modelle',
@@ -2405,6 +2456,7 @@ export const dict = {
   'chat.textSelection.title.saveInsightToNotes': 'Ausgewählten Text zu Notizen speichern',
   'chat.messageBody.actions.revertAria': 'Zu dieser Nachricht zurückkehren',
   'chat.messageBody.actions.revert': 'Von hier zurückkehren',
+  'chat.messageBody.status.waitingForAgent': 'Wartet auf den Agenten',
   'chat.messageBody.actions.forkAria': 'Abzweigen von dieser Nachricht',
   'chat.messageBody.actions.fork': 'Abzweigen von hier',
   'chat.messageBody.actions.copyMessageAria': 'Nachrichtentext kopieren',
@@ -2502,6 +2554,7 @@ export const dict = {
   'chat.chatInput.toast.sendAttachmentsFailed': 'Fehler beim Senden der Anhänge. Versuche weniger Dateien oder kleinere Bilder.',
   'chat.chatInput.toast.messageSendFailed': 'Nachricht konnte nicht gesendet werden. Anhänge wurden wiederhergestellt.',
   'chat.chatInput.toast.agentUnavailable': 'Der Agent "{agent}" ist im Ordner dieser Sitzung nicht verfügbar. Wähle einen anderen Agenten und sende erneut.',
+  'chat.chatInput.toast.skillLoadFailed': 'Der Skill "{skill}" ließ sich nicht von seinem MCP-Server laden. Prüfe in den Einstellungen, ob der Server verbunden ist, und sende erneut.',
   'chat.chatInput.toast.noModelSelected': 'Wähle vor dem Senden einen Anbieter und ein Modell aus.',
   'chat.chatInput.toast.clipboardAttachFailed': 'Fehler beim Anhängen des Bildes aus der Zwischenablage',
   'chat.chatInput.toast.clipboardTextAttachFailed': 'Fehler beim Anhängen des eingefügten Texts als Datei',
@@ -2849,6 +2902,11 @@ export const dict = {
   'openInApp.actions.copyPath': 'Pfad kopieren',
   'openInApp.actions.refreshApps': 'Apps aktualisieren',
   'openInApp.toast.pathCopied': 'Pfad in die Zwischenablage kopiert',
+  'openInApp.toast.sshOpenFailed': '{app} konnte nicht geöffnet werden. Prüfe, ob es auf diesem Computer installiert ist.',
+  'openInApp.toast.sshInstanceChanged': 'Dieses Fenster ist zu einer anderen Instanz gewechselt, bevor {app} geöffnet wurde. Versuche es erneut.',
+  'openInApp.toast.sshSettingsMismatch': '{app} würde sich nicht so verbinden wie diese Instanz: Ihr SSH-Befehl setzt {settings}, was {app} nicht liest. Verschiebe diese Angaben in den Eintrag des Hosts in ~/.ssh/config.',
+  'openInApp.toast.sshUnresolved': 'Die SSH-Einstellungen dieser Instanz konnten nicht gelesen werden, daher wurde {app} nicht geöffnet. Prüfe ihren SSH-Befehl.',
+  'openInApp.toast.sshUnsupported': '{app} kann dieses Projekt nicht über SSH öffnen.',
   'projectActions.actions.addActionAria': 'Aktion hinzufügen',
   'projectActions.actions.addAction': 'Aktion hinzufügen',
   'projectActions.actions.addNewAction': 'Neue Aktion hinzufügen',
@@ -3010,6 +3068,7 @@ export const dict = {
   'relayConnection.limitReached.title': "Das Relay hat die Verbindung abgelehnt",
   'relayConnection.limitReached.description': "Zu viele Geräte oder Neuverbindungen für diese Instanz. Schließen Sie Magio auf einem anderen Gerät oder warten Sie eine Minute und versuchen Sie es dann erneut.",
   'relayConnection.limitReached.retry': "Erneut versuchen",
+  'miniChat.window.title': 'Mini-Chat',
   'miniChat.header.newSession': 'Neue Sitzung',
   'miniChat.header.session': 'Sitzung',
   'miniChat.header.defaultAgent': 'Standard-Agent',
@@ -3219,6 +3278,7 @@ export const dict = {
   'updateDialog.actions.openMobileUpdate': 'Update öffnen',
   'updateDialog.status.updating': 'Aktualisierung läuft...',
   'updateDialog.error.updateFailed': 'Aktualisierung fehlgeschlagen',
+  'updateDialog.error.installFailed': 'Die Aktualisierung ist fehlgeschlagen. Magio {version} läuft weiterhin.',
   'updateDialog.error.takingLonger': 'Die Aktualisierung dauert länger als erwartet. Warten Sie einen Moment und aktualisieren Sie die Seite oder führen Sie folgenden Befehl aus: magio update',
   'updateDialog.error.signatureRejected': 'Das heruntergeladene Update wurde abgelehnt: Seine Codesignatur passt nicht zu dieser Installation. Meist bedeutet das, dass die laufende Kopie nicht aus einer offiziellen signierten Version stammt. Installieren Sie Magio aus einer offiziellen Version und aktualisieren Sie erneut.',
   'updateDialog.error.updaterDisabled': 'Der Updater wurde nach einer fehlgeschlagenen Installation gestoppt. Beenden Sie Magio, öffnen Sie es erneut und versuchen Sie das Update noch einmal.',
@@ -3612,6 +3672,7 @@ export const dict = {
   'walkthrough.blocked.emptyDiff.description': 'Es gibt keine Änderungen, die zusammengefasst werden können.',
   'walkthrough.blocked.contextTooSmall.title': 'Kontext zu klein',
   'walkthrough.blocked.contextTooSmall.description': '{model} passt in etwa {available}K Zeichen, und dieser Diff braucht etwa {required}K. Nichts wird abgeschnitten — wähle stattdessen ein Modell mit größerem Kontext.',
+  'walkthrough.blocked.contextTooSmall.descriptionRefused': '{model} hat diesen Diff abgelehnt, weil er zu lang ist. Wähle ein Modell mit größerem Kontext oder prüfe einen kleineren Bereich.',
   'walkthrough.blocked.structuredOutput.title': 'Strukturierte Ausgabe nicht verfügbar',
   'walkthrough.blocked.structuredOutput.description': '{model} unterstützt die strukturierten Antworten nicht, die ein Walkthrough benötigt.',
   'walkthrough.blocked.chooseModel': 'Modell auswählen',
@@ -3836,6 +3897,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Öffne den Link und fahre dann fort.',
   'chat.permissionCard.title': 'Berechtigung erforderlich',
   'chat.permissionCard.summary.externalDirectory': "Zugriff auf Dateien außerhalb des Projekts",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Beliebiger Ordner außerhalb des Projekts",
   'chat.permissionCard.summary.read': "Datei lesen",
   'chat.permissionCard.summary.edit': "Dateien bearbeiten",
   'chat.permissionCard.summary.shell': "Befehl ausführen",
@@ -3866,6 +3928,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Sitzung beendet',
   'chat.dispatchedSession.failedUntitled': 'Sitzung fehlgeschlagen',
   'chat.dispatchedSession.cancelledUntitled': 'Sitzung gestoppt',
+  'chat.dispatchedSession.waiting': 'Sitzung wartet: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Sitzung wartet',
+  'chat.dispatchedSession.needsDecision': 'Sitzung braucht eine Entscheidung: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Sitzung braucht eine Entscheidung',
   'chat.dispatchedSession.showAnswer': 'Antwort anzeigen',
   'chat.dispatchedSession.hideAnswer': 'Antwort ausblenden',
   'chat.dispatchedSession.open': 'Sitzung öffnen',
@@ -3929,6 +3995,8 @@ export const dict = {
   'multirun.overview.keep.confirmSingle': '{name} behalten? Der andere Lauf wird archiviert und sein Worktree entfernt. Seine Arbeit bleibt wiederherstellbar.',
   'multirun.overview.keep.done': '{name} behalten',
   'multirun.overview.keep.failed': 'Die anderen Läufe konnten nicht aufgeräumt werden.',
+  'multirun.overview.keep.inUsePlural': '{name} behalten. {count} Worktrees bleiben: Darin sind noch Chats offen.',
+  'multirun.overview.keep.inUseSingle': '{name} behalten. Der Worktree von {other} bleibt: Darin ist noch ein Chat offen.',
   'multirun.overview.keep.partialPlural': '{name} behalten. {count} Läufe konnten nicht aufgeräumt werden und bleiben unverändert.',
   'multirun.overview.keep.partialSingle': '{name} behalten. Ein Lauf konnte nicht aufgeräumt werden und bleibt unverändert.',
   'multirun.overview.keep.working': 'Wird aufgeräumt…',
@@ -4021,6 +4089,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Jeder Lauf übernimmt beim Start Standardmodell, Denkstufe und Agent aus Einstellungen → Sitzungen (oder die Standards des Projekts).',
   'sessions.scheduledTasks.editor.worktree.label': 'Jede Ausführung in einem frischen Worktree ausführen',
   'sessions.scheduledTasks.editor.worktree.hint': 'Jede Ausführung erhält einen eigenen Worktree und Branch.',
+  'sessions.scheduledTasks.editor.check.label': 'Nur ausführen, wenn',
+  'sessions.scheduledTasks.editor.check.hint': 'Führt diesen Befehl vor jeder Ausführung im Projektordner aus. Gibt er nichts aus oder endet er mit Code 1, wird die Ausführung übersprungen. Sonst wird seine Ausgabe an den Prompt angehängt.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Quell-Branch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Worktree nach dem Lauf aufräumen',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Worktree und Branch werden entfernt, wenn der Lauf endet.',

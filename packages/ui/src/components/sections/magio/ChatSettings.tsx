@@ -40,12 +40,6 @@ import { chatSettingsTabAnchors, useChatSettingsTabStore, type ChatSettingsTab }
 
 type ChipOption<T extends string> = { id: T; labelKey: I18nKey };
 
-const ACTIVITY_RENDER_MODE_OPTIONS: ChipOption<'collapsed' | 'text' | 'summary'>[] = [
-  { id: 'collapsed', labelKey: 'settings.magio.visual.option.activityRenderMode.collapsed.label' },
-  { id: 'text', labelKey: 'settings.magio.visual.option.activityRenderMode.text.label' },
-  { id: 'summary', labelKey: 'settings.magio.visual.option.activityRenderMode.summary.label' },
-];
-
 const USER_MESSAGE_RENDERING_OPTIONS: ChipOption<'markdown' | 'plain'>[] = [
   { id: 'markdown', labelKey: 'settings.magio.visual.option.userMessageRendering.markdown.label' },
   { id: 'plain', labelKey: 'settings.magio.visual.option.userMessageRendering.plain.label' },
@@ -65,7 +59,6 @@ const DIFF_LAYOUT_OPTIONS: ChipOption<'dynamic' | 'inline' | 'side-by-side'>[] =
 const CHAT_WIDTH_OPTIONS: ChipOption<ChatWidth>[] = [
   { id: 'default', labelKey: 'settings.magio.visual.option.chatWidth.default.label' },
   { id: 'wider', labelKey: 'settings.magio.visual.option.chatWidth.wider.label' },
-  { id: 'full', labelKey: 'settings.magio.visual.option.chatWidth.full.label' },
 ];
 
 const FOLLOW_UP_BEHAVIOR_OPTIONS: ChipOption<FollowUpBehavior>[] = [
@@ -130,8 +123,6 @@ const SelectionApprovalField: React.FC = () => {
 const MessagesTab: React.FC = () => {
   const { t } = useI18n();
   const isVSCode = isVSCodeRuntime();
-  const activityRenderMode = useUIStore((state) => state.activityRenderMode);
-  const setActivityRenderMode = useUIStore((state) => state.setActivityRenderMode);
   const showReasoningTraces = useUIStore((state) => state.showReasoningTraces);
   const setShowReasoningTraces = useUIStore((state) => state.setShowReasoningTraces);
   const collapsibleThinkingBlocks = useUIStore((state) => state.collapsibleThinkingBlocks);
@@ -140,10 +131,10 @@ const MessagesTab: React.FC = () => {
   const setExpandReasoningWhileStreaming = useUIStore((state) => state.setExpandReasoningWhileStreaming);
   const showToolFileIcons = useUIStore((state) => state.showToolFileIcons);
   const setShowToolFileIcons = useUIStore((state) => state.setShowToolFileIcons);
+  const keepEarlierReplies = useUIStore((state) => state.keepEarlierReplies);
+  const setKeepEarlierReplies = useUIStore((state) => state.setKeepEarlierReplies);
   const showTurnChangedFiles = useUIStore((state) => state.showTurnChangedFiles);
   const setShowTurnChangedFiles = useUIStore((state) => state.setShowTurnChangedFiles);
-  const streamingAutoFollowEnabled = useUIStore((state) => state.streamingAutoFollowEnabled);
-  const setStreamingAutoFollowEnabled = useUIStore((state) => state.setStreamingAutoFollowEnabled);
   const chatWidth = useUIStore((state) => state.chatWidth);
   const setChatWidth = useUIStore((state) => state.setChatWidth);
   const promptNavigatorEnabled = useUIStore((state) => state.promptNavigatorEnabled);
@@ -166,28 +157,14 @@ const MessagesTab: React.FC = () => {
   const setTableCellWrap = useUIStore((state) => state.setTableCellWrap);
   const copyMessagesAsPlainText = useUIStore((state) => state.copyMessagesAsPlainText);
   const setCopyMessagesAsPlainText = useUIStore((state) => state.setCopyMessagesAsPlainText);
-  const activityOptions = useChipOptions(ACTIVITY_RENDER_MODE_OPTIONS);
   const userMessageOptions = useChipOptions(USER_MESSAGE_RENDERING_OPTIONS);
   const mermaidOptions = useChipOptions(MERMAID_RENDERING_OPTIONS);
   const diffLayoutOptions = useChipOptions(DIFF_LAYOUT_OPTIONS);
   const chatWidthOptions = useChipOptions(CHAT_WIDTH_OPTIONS);
 
-  const handleActivityRenderModeChange = (mode: 'collapsed' | 'text' | 'summary') => {
-    setActivityRenderMode(mode);
-    void updateDesktopSettings({ activityRenderMode: mode, chatRenderMode: 'live' });
-  };
-
   return (
     <>
       <SettingsSection title={t('settings.layout.chat.section.activity')} contentClassName="space-y-3">
-        <SettingsFieldRow label={t('settings.magio.visual.section.activityDefault')} settingsItem="chat.activity-default">
-          <SettingsChipGroup
-            value={activityRenderMode}
-            options={activityOptions}
-            onChange={handleActivityRenderModeChange}
-            aria-label={t('settings.magio.visual.section.activityDefaultAria')}
-          />
-        </SettingsFieldRow>
         <div className={SETTINGS_OPTION_STACK_CLASS} data-settings-item="chat.reasoning">
           <SettingsCheckboxRow
             checked={showReasoningTraces}
@@ -226,6 +203,17 @@ const MessagesTab: React.FC = () => {
             settingsItem="chat.tool-file-icons"
           />
           <SettingsCheckboxRow
+            checked={keepEarlierReplies}
+            onChange={(enabled) => {
+              setKeepEarlierReplies(enabled);
+              void updateDesktopSettings({ keepEarlierReplies: enabled });
+            }}
+            label={t('settings.magio.visual.field.keepEarlierReplies')}
+            ariaLabel={t('settings.magio.visual.field.keepEarlierReplies')}
+            info={t('settings.magio.visual.field.keepEarlierRepliesInfo')}
+            settingsItem="chat.keep-earlier-replies"
+          />
+          <SettingsCheckboxRow
             checked={showTurnChangedFiles}
             onChange={(enabled) => {
               setShowTurnChangedFiles(enabled);
@@ -256,14 +244,6 @@ const MessagesTab: React.FC = () => {
           />
         </SettingsFieldRow>
         <div className={SETTINGS_OPTION_STACK_CLASS}>
-          <SettingsCheckboxRow
-            checked={streamingAutoFollowEnabled}
-            onChange={setStreamingAutoFollowEnabled}
-            label={t('settings.magio.visual.field.streamingAutoFollow')}
-            ariaLabel={t('settings.magio.visual.field.streamingAutoFollowAria')}
-            info={t('settings.magio.visual.field.streamingAutoFollowInfo')}
-            settingsItem="chat.streaming-auto-follow"
-          />
           <SettingsCheckboxRow
             checked={collapsibleUserMessages}
             onChange={(enabled) => {
@@ -395,6 +375,8 @@ const ComposerTab: React.FC = () => {
   const setAllowPromptingSubagentSessions = useUIStore((state) => state.setAllowPromptingSubagentSessions);
   const savePastedImagesAsFiles = useUIStore((state) => state.savePastedImagesAsFiles);
   const setSavePastedImagesAsFiles = useUIStore((state) => state.setSavePastedImagesAsFiles);
+  const keepModelOnAgentSwitch = useUIStore((state) => state.keepModelOnAgentSwitch);
+  const setKeepModelOnAgentSwitch = useUIStore((state) => state.setKeepModelOnAgentSwitch);
   const inputSpellcheckEnabled = useUIStore((state) => state.inputSpellcheckEnabled);
   const setInputSpellcheckEnabled = useUIStore((state) => state.setInputSpellcheckEnabled);
   const inputHistoryScope = useInputHistoryStore((state) => state.scope);
@@ -534,6 +516,17 @@ const ComposerTab: React.FC = () => {
             settingsItem="chat.save-pasted-images"
           />
         </div>
+      </SettingsSection>
+
+      <SettingsSection title={t('settings.layout.chat.section.agentSwitching')}>
+        <SettingsCheckboxRow
+          checked={keepModelOnAgentSwitch}
+          onChange={setKeepModelOnAgentSwitch}
+          label={t('settings.magio.visual.field.keepModelOnAgentSwitch')}
+          ariaLabel={t('settings.magio.visual.field.keepModelOnAgentSwitch')}
+          info={t('settings.magio.visual.field.keepModelOnAgentSwitchInfo')}
+          settingsItem="chat.keep-model-on-agent-switch"
+        />
       </SettingsSection>
 
       <SettingsSection title={t('settings.layout.chat.section.draftsAndHistory')} contentClassName="space-y-3">

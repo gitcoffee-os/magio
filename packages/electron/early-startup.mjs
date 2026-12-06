@@ -3,11 +3,15 @@ import { app, BrowserWindow, nativeTheme, protocol, screen } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createShellEnvironmentLoader } from './shell-environment.mjs';
+import { savedWindowBoundsAreNormal } from './window-state.mjs';
 import { isSplashColor } from './remote-page-policy.mjs';
 import { clearAppImageArgv0FromProcessEnv } from '@magio/web/server/lib/inherited-env.js';
+import { WINDOWS_REGISTRY_PATH_KEYS, expandWindowsEnvReferences, parseWindowsRegistryPath, windowsRegistryPathQuery } from '@magio/web/server/lib/opencode/windows-registry-path.js';
+import { parseJsonFileText } from '@magio/web/server/lib/shared/json-values.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const isDev = process.env.MAGIO_ELECTRON_DEV === '1' || !app.isPackaged;
@@ -81,7 +85,7 @@ export const settingsFilePath = () => {
 
 const readJsonFile = (filePath) => {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return parseJsonFileText(fs.readFileSync(filePath, 'utf8'));
   } catch (error) {
     if (error && error.code === 'ENOENT') return {};
     console.warn('[electron] failed to read JSON file', filePath, error);
@@ -142,7 +146,7 @@ const readWindowState = () => {
   return stateValue && typeof stateValue === 'object' ? stateValue : null;
 };
 
-const clampWindowBoundsToVisibleWorkArea = (bounds) => {
+const clampWindowBoundsToVisibleWorkArea = (bounds, displayBounds = bounds) => {
   const width = Math.max(MIN_RESTORE_WINDOW_WIDTH, Math.round(Number(bounds?.width) || 0));
   const height = Math.max(MIN_RESTORE_WINDOW_HEIGHT, Math.round(Number(bounds?.height) || 0));
   const x = Math.round(Number(bounds?.x));
@@ -153,7 +157,12 @@ const clampWindowBoundsToVisibleWorkArea = (bounds) => {
   }
 
   try {
-    const display = screen.getDisplayMatching({ x, y, width, height }) || screen.getPrimaryDisplay();
+    const display = screen.getDisplayMatching(displayBounds === bounds ? { x, y, width, height } : {
+      x,
+      y,
+      width: Math.max(1, Math.round(Number(displayBounds.width) || 0)),
+      height: Math.max(1, Math.round(Number(displayBounds.height) || 0)),
+    }) || screen.getPrimaryDisplay();
     const workArea = display.workArea;
     const clampedWidth = Math.min(width, Math.max(MIN_WINDOW_WIDTH, workArea.width));
     const clampedHeight = Math.min(height, Math.max(MIN_WINDOW_HEIGHT, workArea.height));
@@ -242,14 +251,6 @@ const buildStartupSplashHtml = () => {
       .stack {
         display: grid;
         justify-items: center;
-        /* The window is on screen in the theme colour before this document
-           paints; the logo eases in over the same 0.3s the application's own
-           splash takes to ease out. */
-        animation: splash-logo-in 0.3s ease-out both;
-      }
-      @keyframes splash-logo-in {
-        from { opacity: 0; }
-        to { opacity: 1; }
       }
     </style>
   </head>
@@ -271,12 +272,23 @@ const buildStartupSplashHtml = () => {
 };
 
 
+export const resolveRestoredWindowBounds = (saved) => {
+  if (!saved || typeof saved.width !== 'number' || typeof saved.height !== 'number') return null;
+  if (savedWindowBoundsAreNormal(saved)) return clampWindowBoundsToVisibleWorkArea(saved);
+
+  const fallback = { width: DEFAULT_WINDOW_WIDTH, height: DEFAULT_WINDOW_HEIGHT };
+  if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    fallback.x = saved.x;
+    fallback.y = saved.y;
+  }
+  return clampWindowBoundsToVisibleWorkArea(fallback, saved);
+};
+
 export const resolveMainWindowBounds = () => {
   const saved = readWindowState();
-  const useSaved = Boolean(saved && typeof saved.width === 'number' && typeof saved.height === 'number');
   return {
-    bounds: useSaved ? clampWindowBoundsToVisibleWorkArea(saved) : null,
-    maximized: useSaved && saved.maximized === true,
+    bounds: resolveRestoredWindowBounds(saved),
+    maximized: saved?.maximized === true,
   };
 };
 
@@ -293,7 +305,7 @@ export const isMacMenuBarEnabled = () => (
 );
 
 export const resolvePreloadPath = () => (
-  isDev ? path.join(__dirname, 'preload.mjs') : path.join(app.getAppPath(), 'preload.mjs')
+  isDev ? path.join(__dirname, 'preload.cjs') : path.join(app.getAppPath(), 'preload.cjs')
 );
 
 export const resolveBrowserPanelPreloadPath = () => (
@@ -312,6 +324,7 @@ export const buildRendererAdditionalArguments = ({
   requestHeaders = {},
   bootOutcome = null,
   relayHostId = '',
+  runtimeKey = '',
   explicitRuntime = false,
   trayEnabled = isMacMenuBarEnabled(),
   nativeFrame = usesLinuxNativeFrame(),
@@ -326,6 +339,7 @@ export const buildRendererAdditionalArguments = ({
   `--magio-tray-enabled=${trayEnabled ? '1' : '0'}`,
   `--magio-boot-outcome=${JSON.stringify(bootOutcome)}`,
   `--magio-relay-host-id=${relayHostId}`,
+  `--magio-runtime-key=${runtimeKey}`,
   `--magio-explicit-runtime=${explicitRuntime ? '1' : '0'}`,
   `--magio-native-frame=${nativeFrame ? '1' : '0'}`,
 ];
@@ -362,7 +376,7 @@ export const buildMainWindowOptions = ({ bounds, backgroundColor, additionalArgu
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      sandbox: false,
+      sandbox: true,
     },
   };
   if (Number.isFinite(bounds?.x) && Number.isFinite(bounds?.y)) {
@@ -487,27 +501,25 @@ export const takeDeferredAppEvents = () => {
   return deferredAppEvents.splice(0);
 };
 
-const queryWindowsRegistryValue = (key, name) => {
-  const result = spawnSync('reg.exe', ['query', key, '/v', name], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 10_000,
-  });
-  if (result.error || result.status !== 0) return '';
-  const line = String(result.stdout || '')
-    .split(/\r?\n/)
-    .map((entry) => entry.trim())
-    .find((entry) => entry.toLowerCase().startsWith(name.toLowerCase()));
-  if (!line) return '';
-  const match = line.match(/^\S+\s+REG_\S+\s+(.+)$/);
-  return match?.[1]?.trim() || '';
+const execFileAsync = promisify(execFile);
+
+const readWindowsRegistryPath = async (key) => {
+  const { command, args } = windowsRegistryPathQuery(key);
+  try {
+    const { stdout } = await execFileAsync(command, args, {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10_000,
+      signal: shellEnvironmentAbort.signal,
+    });
+    return parseWindowsRegistryPath(stdout).value;
+  } catch {
+    return '';
+  }
 };
 
-const expandWindowsEnvRefs = (value) => String(value || '').replace(/%([^%]+)%/g, (_match, key) => process.env[key] || '');
-
-const loadWindowsEnv = () => {
-  const machinePath = queryWindowsRegistryValue('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', 'Path');
-  const userPath = queryWindowsRegistryValue('HKCU\\Environment', 'Path');
+const loadWindowsEnv = async () => {
+  const registryPaths = await Promise.all(WINDOWS_REGISTRY_PATH_KEYS.map(readWindowsRegistryPath));
   const homeDir = os.homedir();
   const localAppData = process.env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local');
   const appData = process.env.APPDATA || path.join(homeDir, 'AppData', 'Roaming');
@@ -520,9 +532,9 @@ const loadWindowsEnv = () => {
     path.join(appData, 'npm'),
   ];
   return {
-    PATH: [machinePath, userPath, process.env.PATH, ...commonPaths]
-      .map(expandWindowsEnvRefs)
+    PATH: [...registryPaths, process.env.PATH, ...commonPaths]
       .filter(Boolean)
+      .map(expandWindowsEnvReferences)
       .join(path.delimiter),
   };
 };
@@ -530,7 +542,7 @@ const loadWindowsEnv = () => {
 export const shellEnvironmentAbort = new AbortController();
 const loadShellEnv = createShellEnvironmentLoader({ loadWindowsEnv, signal: shellEnvironmentAbort.signal });
 
-export const shellEnvironmentProbeBlocksMainThread = process.platform === 'win32';
+export const shellEnvironmentProbeDelaysWindow = process.platform === 'win32';
 
 // external: #2588 Clear AppImage ARGV0 before shell discovery because zsh applies it to child argv[0].
 export const startShellEnvironmentProbe = () => {

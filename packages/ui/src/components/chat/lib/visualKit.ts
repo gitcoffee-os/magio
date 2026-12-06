@@ -48,3 +48,11 @@ export const KIT_SHARED_CSS = `.mg-box{box-sizing:border-box;padding:${rem(0.625
     + '.mg-track,.mg-bar{background-color:color-mix(in srgb,var(--foreground) 6%,transparent)}'
     + `.mg-bar{display:block;height:${rem(0.375)};border-radius:999px;overflow:hidden}`
     + '.mg-bar::before{content:"";display:block;width:var(--value,0%);max-width:100%;height:100%;border-radius:inherit;background-color:var(--color,var(--mg-series-1))}';
+
+export function ensureKitStyles() {
+    if (document.querySelector('style[data-mg-visual-kit]')) return;
+    const style = document.createElement('style');
+    style.dataset.mgVisualKit = '';
+    style.textContent = KIT_SHARED_CSS;
+    document.head.append(style);
+}

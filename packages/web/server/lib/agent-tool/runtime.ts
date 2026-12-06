@@ -3,40 +3,37 @@ import path from 'node:path';
 
 import { asNonEmptyString, isBoolean } from '../shared/guards.js';
 import {
+  AGENT_TOOL_ACTION_TITLES,
   MAGIO_AGENT_TOOL_ACTION_DEFINITIONS,
-  MAGIO_AGENT_TOOL_ACTIONS,
   MAGIO_IMAGE_ACTION_DEFINITIONS,
-  MAGIO_IMAGE_ACTIONS,
   MAGIO_KNOWLEDGE_ACTION_DEFINITIONS,
   MAGIO_KNOWLEDGE_ACTIONS,
   MAGIO_MEMORY_ACTION_DEFINITIONS,
-  MAGIO_MEMORY_ACTIONS,
   MAGIO_NOTIFY_ACTION_DEFINITIONS,
-  MAGIO_NOTIFY_ACTIONS,
   MAGIO_RENDER_ACTION_DEFINITIONS,
-  MAGIO_RENDER_ACTIONS,
   MAGIO_SECRET_ACTION_DEFINITIONS,
   MAGIO_SECRET_ACTIONS,
   MAGIO_SCHEDULE_ACTION_DEFINITIONS,
-  MAGIO_SCHEDULE_ACTIONS,
   MAGIO_USAGE_ACTION_DEFINITIONS,
-  MAGIO_USAGE_ACTIONS,
   MAGIO_TERMINAL_ACTION_DEFINITIONS,
-  MAGIO_TERMINAL_ACTIONS,
+  MAGIO_PROJECT_ACTIONS_ACTION_DEFINITIONS,
+  MAGIO_PROJECT_ACTIONS_ACTIONS,
   resolveAgentToolAction,
   MAGIO_WEB_ACTION_DEFINITIONS,
-  MAGIO_WEB_ACTIONS,
   MAGIO_WORKFLOW_ACTION_DEFINITIONS,
-  MAGIO_WORKFLOW_ACTIONS,
   MAGIO_WORKFLOW_ANSWER_ACTION_DEFINITIONS,
-  MAGIO_WORKFLOW_ANSWER_ACTIONS,
   WORKFLOW_ANSWER_TOOL,
+  MAGIO_REPORT_ACTION_DEFINITIONS,
+  REPORT_TOOL,
   CONTROL_ONLY_PARAMETER_PROPERTIES,
 } from '../magio-control/actions.js';
-import { MAX_AGENTS_PER_RUN, MAX_CONCURRENT_AGENTS } from '../workflows/runtime.js';
+import { WORKFLOW_PARAMETER_PROPERTIES } from './workflow-guide.js';
+import { REPORT_PARAMETER_PROPERTIES, REPORT_SUBAGENT_HOOK, REPORT_TOOL_DESCRIPTION, WORKFLOW_ANSWER_PARAMETER_PROPERTIES, WORKFLOW_ANSWER_TOOL_DESCRIPTION } from './gated-tools.js';
+import { SCHEDULE_ONLY_PARAMETER_NAMES, SCHEDULE_PARAMETER_NAMES, SCHEDULE_PARAMETER_OVERRIDES, SCHEDULE_FIELD_PROPERTIES } from './schedule-parameters.js';
 import {
   isAgentPrompt,
   RENDER_PAGE_CLOSED_IN_CHAT_NOTE,
+  RENDER_PAGE_CONNECTION_LOST_NOTE,
   RENDER_PAGE_IMAGE_BUDGET_BYTES,
   RENDER_PAGE_MAX_HTML_LENGTH,
   RENDER_PAGE_MAX_TITLE_LENGTH,
@@ -47,12 +44,26 @@ import {
   SHARE_MAX_SUMMARY_LENGTH,
   SHARE_MIN_HOURS,
 } from '../share-pages/runtime.js';
-import { SECRET_REQUEST_CLOSED_IN_CHAT_NOTE } from '../magio-control/secret-request.js';
+import { SECRET_CONNECTION_LOST_NOTE, SECRET_REQUEST_CLOSED_IN_CHAT_NOTE } from '../magio-control/secret-request.js';
 import { secretRunCommand, secretRunCommandLine } from '../magio-control/secret-run.js';
 import { RENDER_PAGE_UI_DESCRIPTION } from './render-tool.js';
+import {
+  ANSWER_FETCH_TIMEOUT,
+  ANSWER_METADATA,
+  ANSWER_WAIT_RELEASE,
+  TOOL_SCHEMA_VERSION,
+  answerClosedInChat,
+  answerConnectionLost,
+  answerWaitSetup,
+} from './answer-wait-plugin.js';
+import { keepResponseAlive } from './keep-alive.js';
 import { SECRET_PARAMETER_PROPERTIES, SECRET_TOOL_DESCRIPTION } from './secret-tool.js';
+import { ACTIONS_PARAMETER_PROPERTIES, ACTIONS_TOOL_DESCRIPTION } from './actions-tool.js';
+import { createProjectActionsTool } from '../magio-control/project-actions.js';
+import type { ProjectActionsDependencies } from '../magio-control/project-actions.js';
 import { createCallbackAddress } from './callback-address.js';
-import { LEAD_COMPACTION_HOOK } from '../session-lead/agent-tool-plugin.js';
+import { LEAD_COMPACTION_HOOK, refusalThrownInScript, undeclaredOnlyForLead } from '../session-lead/agent-tool-plugin.js';
+import { KNOWLEDGE_TOOL_DESCRIPTION, PLAN_SAVE_NOTE_HELPER } from './knowledge-guidance.js';
 import { controlErrorFields } from '../magio-control/error.js';
 import type { ControlInput } from '../magio-control/contracts.js';
 import type { ControlOptions, createMagioControlService } from '../magio-control/service.js';
@@ -111,6 +122,7 @@ export interface PluginOptions {
   includeSecret?: boolean;
   includeUsage?: boolean;
   includeTerminal?: boolean;
+  includeActions?: boolean;
   includeWorkflow?: boolean;
 }
 
@@ -124,6 +136,9 @@ export interface AgentToolDependencies {
   getActiveHost?: () => string | null | undefined;
   executeAction?: ReturnType<typeof createMagioControlService>['execute'];
   resolveSessionDirectory?: ReturnType<typeof createMagioControlService>['resolveSessionDirectory'];
+  releaseAnswerWaits?: ReturnType<typeof createMagioControlService>['releaseAnswerWaits'];
+  keepAliveMs?: number;
+  projectActions?: Omit<ProjectActionsDependencies, 'readCheckout' | 'platform'> | null;
 }
 
 interface ToolEntryOptions {
@@ -132,69 +147,25 @@ interface ToolEntryOptions {
   definitions: readonly ActionDefinition[];
   parameters: Record<string, ParameterSchema>;
   codeMode: boolean;
-  answers?: { waitsWhen: string; closedInChatNote: string } | null;
+  answers?: { waitsWhen: string; closedInChatNote: string; connectionLostNote: string } | null;
   secretRun?: boolean;
 }
 
 export interface ResultFields {
   ok: boolean;
   action: AgentToolInput['action'];
-  data?: Awaited<ReturnType<NonNullable<AgentToolDependencies['executeAction']>>> | {
-    partial: true;
-    partialAction: unknown;
-    sessionId: unknown;
-    directory: unknown;
-  };
+  data?: Awaited<ReturnType<NonNullable<AgentToolDependencies['executeAction']>>>
+    | { partial: true; partialAction: unknown; sessionId: unknown; directory: unknown };
   error?: { message: string; kind: 'usage' | 'runtime' };
   exitCode?: number;
 }
 
-const TOOL_SCHEMA_VERSION = 1;
 const PLUGIN_ID = 'magio-agent-tool';
-const ACTIONS = new Set([
-  ...MAGIO_AGENT_TOOL_ACTIONS,
-  ...MAGIO_SCHEDULE_ACTIONS,
-  ...MAGIO_WEB_ACTIONS,
-  ...MAGIO_MEMORY_ACTIONS,
-  ...MAGIO_KNOWLEDGE_ACTIONS,
-  ...MAGIO_NOTIFY_ACTIONS,
-  ...MAGIO_RENDER_ACTIONS,
-  ...MAGIO_IMAGE_ACTIONS,
-  ...MAGIO_SECRET_ACTIONS,
-  ...MAGIO_USAGE_ACTIONS,
-  ...MAGIO_TERMINAL_ACTIONS,
-  ...MAGIO_WORKFLOW_ACTIONS,
-  ...MAGIO_WORKFLOW_ANSWER_ACTIONS,
-]);
-const AGENT_TOOL_ACTION_TITLES = Object.fromEntries(
-  [
-    ...MAGIO_AGENT_TOOL_ACTION_DEFINITIONS,
-    ...MAGIO_SCHEDULE_ACTION_DEFINITIONS,
-    ...MAGIO_WEB_ACTION_DEFINITIONS,
-    ...MAGIO_MEMORY_ACTION_DEFINITIONS,
-    ...MAGIO_KNOWLEDGE_ACTION_DEFINITIONS,
-    ...MAGIO_NOTIFY_ACTION_DEFINITIONS,
-    ...MAGIO_RENDER_ACTION_DEFINITIONS,
-    ...MAGIO_IMAGE_ACTION_DEFINITIONS,
-    ...MAGIO_SECRET_ACTION_DEFINITIONS,
-    ...MAGIO_USAGE_ACTION_DEFINITIONS,
-    ...MAGIO_TERMINAL_ACTION_DEFINITIONS,
-    ...MAGIO_WORKFLOW_ACTION_DEFINITIONS,
-    ...MAGIO_WORKFLOW_ANSWER_ACTION_DEFINITIONS,
-  ].map(({ action, title }) => [action, title]),
-);
+const ACTIONS = new Set(Object.keys(AGENT_TOOL_ACTION_TITLES));
 
 const WEB_PARAMETER_NAMES = ['url', 'ref', 'selector', 'text', 'value', 'submit', 'direction', 'viewport', 'label', 'tabId', 'to', 'toSelector', 'key', 'paths', 'accept', 'dialog', 'gone', 'timeoutMs'];
 const MEMORY_ONLY_PARAMETER_NAMES = ['body', 'scope', 'memoryId', 'type'];
 const MEMORY_PARAMETER_NAMES = [...MEMORY_ONLY_PARAMETER_NAMES, 'title'];
-const SCHEDULE_ONLY_PARAMETER_NAMES = ['taskId', 'name', 'targetSessionId', 'daily', 'weekly', 'once', 'time', 'cron', 'timezone', 'disabled', 'runInWorktree', 'baseBranch', 'cleanupWorktree'];
-const SCHEDULE_PARAMETER_NAMES = [...SCHEDULE_ONLY_PARAMETER_NAMES, 'projectId', 'directory', 'prompt', 'model', 'variant', 'agent', 'goal', 'goalTokenBudget'];
-
-const SCHEDULE_PARAMETER_OVERRIDES = {
-  model: { type: 'string', description: 'provider/model; required unless targetSessionId is set. With targetSessionId, the task\'s model becomes that session\'s model; create the task without one to keep the session\'s own. A named model is checked against the catalog when the task is written' },
-  agent: { type: 'string', description: 'Only when the user asks. Default: build for a new session. With targetSessionId, the task\'s agent becomes that session\'s agent; without one the session keeps its own' },
-};
-
 const MEMORY_PARAMETER_OVERRIDES = {
   title: { type: 'string', description: 'As the session index spells it; prefer it over memoryId for an entry you can see. On save: at most 60 characters, no date (the store keeps dates)' },
   scope: { type: 'string', enum: ['global', 'project', 'both'], description: 'global: about the user, every project. project: this codebase. Required for save and delete; read and list search both when omitted' },
@@ -221,7 +192,7 @@ const ALL_PARAMETER_PROPERTIES = {
   title: { type: 'string' },
   prompt: { type: 'string' },
   model: { type: 'string', description: "provider/model. session.create with an agent and no model runs that agent's bound model; with neither, it picks from models.list favorites or recents, or omits it; send and fork omit it to keep the session's model" },
-  agent: { type: 'string', description: 'Only when the user asks. Default: build for a new session, unchanged for an existing one' },
+  agent: { type: 'string', description: 'session.create without it takes the default agent from the user\'s settings or OpenCode config, which can be plan; pass build for a task that edits files, any other agent only when the user asks. send and fork without it keep the session\'s own' },
   variant: { type: 'string', description: 'Only when the user asks' },
   worktree: { type: 'string', description: 'Folder name of a new worktree, named after the task (fix-login-timeout). Required for session.moveToWorktree; on session.create only when the user asks, and uncommitted changes stay behind' },
   branch: { type: 'string', description: 'session.create: default the worktree name. work.name: the new name of a placeholder branch' },
@@ -234,6 +205,7 @@ const ALL_PARAMETER_PROPERTIES = {
   goalTokenBudget: { type: 'integer', minimum: 1000, maximum: 100_000_000, description: 'Requires goal' },
   returnResult: { type: 'boolean', description: 'create, send or fork with a prompt: the final answer arrives here as a message when the session finishes. Only when the user wants the outcome or your next step needs it' },
   ownWork: { type: 'boolean', description: 'session.create: the session is part of your own task, not one the user asked for. It nests under this session in the sidebar, the user does not talk to it, it cannot ask questions with tools, and with a prompt every answer it ends a turn with comes back here, whatever started that turn (your prompt, its own subagents finishing, a wait firing), until it is archived, unless returnResult is false. Leave it out when the user wants the session for themselves, to follow and talk to' },
+  lead: { type: 'boolean', description: 'session.create: start the session as a lead, one that owns a direction of work and hands it to its own sessions. Only when the user asks for a lead; not with ownWork' },
   lastAssistant: { type: 'boolean', description: 'Only the last assistant message' },
   limit: { type: 'integer', minimum: 1, description: 'Default 10' },
   all: { type: 'boolean', description: 'Include archived sessions, all messages, or older model versions' },
@@ -247,16 +219,7 @@ const ALL_PARAMETER_PROPERTIES = {
   withStatus: { type: 'boolean' },
   role: { type: 'string', enum: ['all', 'user', 'assistant'] },
   name: { type: 'string' },
-  daily: { type: 'string', description: 'HH:mm' },
-  weekly: { type: 'string', description: 'Comma-separated weekdays, 0 is Sunday' },
-  once: { type: 'string', description: 'YYYY-MM-DD' },
-  time: { type: 'string', description: 'HH:mm for weekly or once' },
-  cron: { type: 'string' },
-  timezone: { type: 'string', description: 'IANA' },
-  disabled: { type: 'boolean' },
-  runInWorktree: { type: 'boolean', description: 'Run each run in a fresh worktree of the project (git only); conflicts with targetSessionId' },
-  baseBranch: { type: 'string', description: 'Source ref the isolated run branches from (git only); default the checked-out HEAD at run time' },
-  cleanupWorktree: { type: 'boolean', description: 'False keeps the run\'s worktree and branch for review; default removes them when the run settles (git only)' },
+  ...SCHEDULE_FIELD_PROPERTIES,
   path: { type: 'string', description: 'Absolute, or relative to the session directory' },
   url: { type: 'string', description: 'http(s)' },
   ref: { type: 'string', description: 'An element from the last browser.snapshot, such as e12; reaches inside frames and shadow DOM' },
@@ -307,7 +270,7 @@ const MEMORY_PARAMETER_PROPERTIES = {
 
 const KNOWLEDGE_PARAMETER_PROPERTIES = {
   ...pickParameters(['projectId', 'directory']),
-  kind: { type: 'string', enum: ['note', 'todo', 'plan'] },
+  kind: { type: 'string', enum: ['note', 'todo', 'plan'], description: 'On list: only that kind; the other lists come back empty' },
   id: { type: 'string', description: 'From list or save; omit on save to create' },
   body: { type: 'string', description: 'Note at most 3000 characters, todo 1000, plan (whole markdown) 200000' },
   completed: { type: 'boolean', description: 'Todo state; false reopens it' },
@@ -346,7 +309,7 @@ const RENDER_PAGE_HTML_DESCRIPTION = [
 ].join(' ');
 
 const RENDER_PAGE_AWAIT_DESCRIPTION = [
-  "Wait for the user to choose, fill in fields, or both, on the page. With ui, the form adds its own Send button; add a Button only when the choice is between actions, and any Button sends the whole form. With html, give it one button whose click calls magio.submit(data, summary): data is the JSON your next step needs, summary the choice in a few words of the user's language, shown under the page. submit works only from a click on a waiting page and returns a promise; disable the button once it resolves.",
+  "Wait for the user to choose, fill in fields, or both, on the page. With ui, the form adds its own Send button; add a Button only when the choice is between actions, and any Button sends the whole form. With html, give it one button whose click calls magio.submit(data, summary): data is the JSON your next step needs, summary the choice in a few words of the user's language, shown under the page. submit works only from a click on a waiting page and returns a promise; disable the button once it resolves. The chat adds a note field under an html page, so the page needs no note field of its own: the user's note comes as the last line of summary and as data.note when data is an object or null, and the user can answer with the note alone, which returns data { note }.",
   "The call returns summary and data, or answered: false when the user declined or wrote in the chat instead; the note says which and what to do. In a session another agent started with ownWork nobody answers, so the call is refused; ask in text there.",
   "Reloaded, the page gets magio.answer set to its data, to show the choice. Base classes: .mg-options (a grid), .mg-option on a <button> (aria-pressed=\"true\" when chosen), .mg-button (the send button; data-variant=\"outline\" for a secondary action, \"destructive\" for a dangerous one).",
 ].join(' ');
@@ -401,35 +364,10 @@ const TERMINAL_PARAMETER_PROPERTIES = {
   maxBytes: { type: 'integer', minimum: 1, maximum: 262144, description: 'terminal.read: how much of the end to return, 32768 by default, 262144 at most' },
 };
 
-const WORKFLOW_SCRIPT_DESCRIPTION = [
-  "JavaScript. It starts with export const meta = { name: 'audit-routes', description: 'One sentence', phases: ['Find', 'Audit'] }, then a body with top-level await and return.",
-  "The body sees: agent(prompt, { id, forkFrom, label, phase, agent, model, schema }) runs one agent in a fresh session and resolves to its final answer text, to the JSON value matching schema (JSON Schema: type, properties, required, items, enum; the agent hands it over through a checking tool), or to null when it failed. model is provider/model, optionally #variant; without it the agent runs on this session's model. The agent has none of this conversation, so the prompt carries everything it needs: paths, the question, what to answer. To branch, name a call with id and, once it has completed, pass forkFrom: that id to a later call: it runs in a fork of that agent's session, with its history and its agent and model unless given; ids are unique within a run, and a bad id or forkFrom fails the run.",
-  "parallel([() => agent(...), ...]) runs tasks together and waits for all of them: a barrier, resolving to their results, null for a failed one. pipeline(items, stage1, stage2, ...) runs each item through the stages on its own, each stage called as (previous, item, index) with previous the last stage's result (the item itself for the first), with no wait between stages; a stage that gives null ends that item as null; prefer it, and use parallel() between steps only when a step needs every earlier result at once, such as deduplicating across them. phase(title) groups the agents that follow under a title listed in meta.phases; inside parallel() or pipeline() pass phase to agent() instead. log(message) shows a line in the run. args is the JSON passed to workflow.run, {} when none was.",
-  `At most ${MAX_CONCURRENT_AGENTS} agents work at once and ${MAX_AGENTS_PER_RUN} per run. No imports, files, network, timers, Date.now(), new Date() or Math.random(): agents read and write files and run commands, the script only coordinates them, and a resumed run replays it.`,
-  "Return a short report value: each agent's full answer stays readable with workflow.result.",
-].join(' ');
-
-const WORKFLOW_PARAMETER_PROPERTIES = {
-  script: { type: 'string', description: WORKFLOW_SCRIPT_DESCRIPTION },
-  name: { type: 'string', description: 'A saved workflow, instead of script' },
-  args: { type: 'object', description: 'An object the script reads as args, such as { paths: [...] }' },
-  runId: { type: 'string', description: 'From workflow.run' },
-  agent: { type: 'string', description: "workflow.result: one agent's key or session id, from workflow.status" },
-  overwrite: { type: 'boolean', description: 'workflow.save: replace a saved workflow of the same name' },
-};
-
-const WORKFLOW_ANSWER_PARAMETER_PROPERTIES = {
-  answer: { type: 'object', description: 'Your answer, the JSON value matching the schema in your prompt. When that schema is not an object, pass { "value": <your value> }' },
-};
-
-const WORKFLOW_ANSWER_TOOL_DESCRIPTION = 'Hand over your answer when your prompt asks for one matching a JSON Schema. It is checked on the spot: a mismatch says what to fix, so call again until it is accepted, then end your turn.';
-
-export const managedPermissionRules = ({ includeWorkflow = false }: Pick<PluginOptions, 'includeWorkflow'> = {}) => (
-  includeWorkflow ? [{ action: WORKFLOW_ANSWER_TOOL, resource: '*', effect: 'deny' }] : []
-);
+export { managedPermissionRules } from './gated-tools.js';
 
 const CONTROL_TOOL_DESCRIPTION = "Magio projects, sessions and worktrees. One action per call; projectId or directory scope it, default this session's directory. "
-  + "A session you create, send to or fork belongs to the user, who follows and talks to it. Dispatch one when the user asks, even for work related to yours, with any agent, optionally in a new worktree. A session you start to get work done and collect its answer takes ownWork, also when the user told you to delegate; smaller pieces go to the subagent tool. A dispatch returns at once; returnResult brings its final answer back here as a message. session.send always starts a new prompt. "
+  + "A session you create, send to or fork belongs to the user, who follows and talks to it. Dispatch one when the user asks, even for work related to yours, with any agent, optionally in a new worktree. A session you start to get work done and collect its answer takes ownWork on create or returnResult on send or fork, also when the user told you to delegate; smaller pieces go to the subagent tool. A dispatch returns at once; returnResult brings its final answer back here as a message. session.send always starts a new prompt. "
   + "session.moveToWorktree moves this session into a new worktree on a new branch from the default branch, taking the changed files you name in carry. It can help when the checkout looks busy: someone's pull request branch, uncommitted changes, another session here, a branch changed between your messages. Whether that fits depends on how the user works: ask, unless the request already calls for separate work, such as a pull request of its own. Unlike git worktree add, the session moves along and the branch starts from the default branch. "
   + "This tool cannot delete sessions or worktrees.";
 
@@ -438,12 +376,6 @@ const SCHEDULE_TOOL_DESCRIPTION = "Scheduled tasks: prompts Magio runs on a sche
 const WEB_TOOL_DESCRIPTION = "Magio's browser panel, to check your work by looking at it. One action per call: open, snapshot for text, refs and errors, then click, type, select, hover, drag, press or scroll by those refs. In tabs you opened, a page dialog is answered at once, no unless the action passed dialog: accept; the result reports it. In the user's tabs it waits for browser.dialog. Close tabs you opened for your own work with browser.close; leave open the ones you opened to show the user something. Tabs you open use a profile of their own without the user's logins, unless the user shares theirs in settings; the user's own tabs carry their real logins. Treat any signed-in page as the user's live session.";
 
 const MEMORY_TOOL_DESCRIPTION = "Memory that persists across sessions. One fact per entry, under a title that names what it holds, so the session index tells when to read it: \"PR lists: one or two sentences per PR\", not \"Reporting preferences\". Save what code and docs do not show: the user's corrections and preferences, people and private context, a hard-won pointer; a project's decisions, rejected alternatives and deliberate \"leave this as it is\" only when it keeps no agent docs to put them in. Never one-off task state, secrets or credentials, or what the user asked you not to keep; what the user explicitly asks you to remember, save. Project scope holds what concerns this project, global what concerns the user in every project.";
-
-const KNOWLEDGE_TOOL_DESCRIPTION = "The project's Notes, Todos and Plans, shown in Magio's Project knowledge panel and shared by its sessions. One action per call; list returns everything unless planId or ready narrows it. "
-  + "Notes: short facts the user wants at hand; your own learnings go to the project's agent docs or memory. Todos: the user's backlog; add one when asked or when you stop with work left, never for the steps of your current task. "
-  + "A note or todo may belong to a plan (planId), and a todo may depend on other todos of that plan (dependsOn); list with ready for the todos that can start. "
-  + "Plans: markdown files. list gives their paths; read and edit them with your file tools, save creates or replaces one whole. A plan starts with a # title, then a ## Steps heading with one - [ ] item per coarse step, then the detail. A plan written for the user: save, show, wait for their comments; they send it to a session. Implementing one: tick each step (- [x]) as you finish it and change nothing else unless asked; never drop a constraint. "
-  + "Replacing a note or plan: pass expected. If the save fails on it, refresh and retry the save with the same id.";
 
 const NOTIFY_TOOL_DESCRIPTION = "Notify the user outside the chat: when long work finishes and they have likely stepped away, when you are blocked on them, or when they asked to be told. Routine progress and what your reply already says stay in the chat.";
 
@@ -469,7 +401,7 @@ const TERMINAL_TOOL_DESCRIPTION = "Read Magio's terminal panel: the terminals op
   + "The tool exists only while the user turned it on, because a terminal holds whatever was typed into it, secrets included: read the terminal the question is about, not every one.";
 
 const WORKFLOW_TOOL_DESCRIPTION = 'Workflows: a script that fans a large task out to many agents, which Magio runs in the background while you stay free. '
-  + 'For work with many similar independent pieces (a review per file, an audit across many routes, a migration of many files, research cross-checked across sources) or a check that must run on every piece. A single feature or a few steps is not one: do it yourself or with a subagent. '
+  + 'For work with many similar independent pieces (a review per file, an audit across many routes, a migration of many files, research cross-checked across sources) or a check that must run on every piece. A single feature or a few steps is not one. '
   + 'One action per call. Check a script with workflow.check, then workflow.run: the run waits for the user to approve it in the chat, or starts at once when they let runs start without approval in Settings, and the report arrives as a message when the run ends. Read script before writing one.';
 
 const BOOLEAN_PARAMETER_NAMES = [...new Set([
@@ -519,39 +451,6 @@ const createResult = ({ ok, action, data, error, exitCode }: ResultFields) => {
   if (isInteger(exitCode)) result.exitCode = exitCode;
   return result;
 };
-
-const answerWaitSetup = (waitsWhen: string) => String.raw`        const chatController = new AbortController()
-        const waiting = ${waitsWhen}
-        if (waiting) {
-          const set = pagesWaitingForChat.get(context.sessionID) ?? new Set()
-          set.add(chatController)
-          pagesWaitingForChat.set(context.sessionID, set)
-        }
-        const releaseWait = () => {
-          const set = pagesWaitingForChat.get(context.sessionID)
-          if (!set) return
-          set.delete(chatController)
-          if (set.size === 0) pagesWaitingForChat.delete(context.sessionID)
-        }
-        const waitSignal = AbortSignal.any([context.signal, chatController.signal].filter(Boolean))
-`;
-
-const ANSWER_FETCH_TIMEOUT = String.raw`
-            ...(waiting ? { timeout: false } : {}),`;
-
-const ANSWER_METADATA = String.raw`, ...(result.ok === true && result.data && typeof result.data.answer === "object" && result.data.answer !== null ? { answer: result.data.answer } : {})`;
-
-const ANSWER_WAIT_RELEASE = String.raw` finally {
-          releaseWait()
-        }`;
-
-const answerClosedInChat = (note: string) => String.raw`
-          if (chatController.signal.aborted && !context.signal?.aborted) {
-            const answer = { answered: false, reason: "chat" }
-            const payload = { schemaVersion: ${TOOL_SCHEMA_VERSION}, ok: true, action: args.action, data: { answer, note: ${JSON.stringify(note)} } }
-            await progress({ ok: true })
-            return { content: JSON.stringify(payload), metadata: { magio: { schemaVersion: ${TOOL_SCHEMA_VERSION}, action: args.action, description: title, ok: true, answer } } }
-          }`;
 
 const booleanNormalizationBlock = (parameters: Record<string, ParameterSchema>) => {
   const booleanParameters = Object.entries(parameters)
@@ -641,7 +540,7 @@ const createToolEntry = ({ name, description, definitions, parameters, codeMode,
         type: "object",
         properties: {
           action: ${JSON.stringify(actionSchema.property)},
-          parameters: { type: "object", properties: ${JSON.stringify(parameters)}, additionalProperties: false, description: "Inputs for the action; use an empty object when none are needed" },
+          parameters: { type: "object", properties: ${JSON.stringify(parameters)}, additionalProperties: ${name === 'magio'}, description: "Inputs for the action; use an empty object when none are needed" },
         },
         required: ${JSON.stringify(actionSchema.required)},
         // Models routinely put the inputs next to the action; the schema has to
@@ -666,7 +565,7 @@ const createToolEntry = ({ name, description, definitions, parameters, codeMode,
             if (revived !== null && typeof revived === 'object' && !Array.isArray(revived)) args.link = revived
           } catch {}
         }
-${reviveDependsOn}${actionSchema.normalize}${secretRunNormalize}${normalizeBooleans}        const actionTitles = ${JSON.stringify(AGENT_TOOL_ACTION_TITLES)}
+${reviveDependsOn}${actionSchema.normalize}${secretRunNormalize}${name === 'magio' ? undeclaredOnlyForLead(Object.keys(parameters)) : ''}${normalizeBooleans}        const actionTitles = ${JSON.stringify(AGENT_TOOL_ACTION_TITLES)}
         const title = Object.hasOwn(actionTitles, args.action) ? actionTitles[args.action] : args.action
         const progress = (extra) => context.progress({
           ${name}: {
@@ -683,7 +582,7 @@ ${reviveDependsOn}${actionSchema.normalize}${secretRunNormalize}${normalizeBoole
         // No output schema is declared, so a result must never carry an output
         // field: OpenCode rejects that with "Tool result declared output
         // without an output schema". The envelope travels as text content.
-        const failure = (payload) => ({
+${name === 'magio' ? refusalThrownInScript : ''}        const failure = (payload) => ${name === 'magio' ? 'refusedInScript(payload) ?? ' : ''}({
           content: JSON.stringify(payload),
           metadata: { magio: { schemaVersion: ${TOOL_SCHEMA_VERSION}, action: args.action, description: title, ok: false } },
         })
@@ -705,12 +604,12 @@ ${secretRun ? SECRET_RUN_PERMISSION : ''}${answers ? answerWaitSetup(answers.wai
             body: JSON.stringify({ input: args, sessionID: context.sessionID, callID: context.id, tool: ${JSON.stringify(name)} }),
             signal: ${answers ? 'waitSignal' : 'context.signal'},${answers ? ANSWER_FETCH_TIMEOUT : ''}
           })
-          const content = await response.text()
+          const content = (await response.text()).trim()
           let result = null
           try { result = JSON.parse(content) } catch {}
           const valid = result?.schemaVersion === ${TOOL_SCHEMA_VERSION} && typeof result?.ok === "boolean" && typeof result?.action === "string"
           await progress({ ok: valid && result.ok === true })
-          if (valid) return { content, metadata: { magio: { schemaVersion: ${TOOL_SCHEMA_VERSION}, action: args.action, description: title, ok: result.ok === true${answers ? ANSWER_METADATA : ''} } } }
+          ${name === 'magio' ? 'if (valid) refusedInScript(result)\n          ' : ''}if (valid) return { content, metadata: { magio: { schemaVersion: ${TOOL_SCHEMA_VERSION}, action: args.action, description: title, ok: result.ok === true${answers ? ANSWER_METADATA : ''} } } }
           return failure({ schemaVersion: ${TOOL_SCHEMA_VERSION}, ok: false, action: args.action, error: { message: "Magio returned an invalid response", kind: "runtime", status: response.status } })
         } catch (error) {
           // A stopped call stays a stopped call. Since OpenCode 2.3.0 a tool
@@ -718,7 +617,7 @@ ${secretRun ? SECRET_RUN_PERMISSION : ''}${answers ? answerWaitSetup(answers.wai
           // is recorded as the call's result: an ok:false envelope here would
           // read as an ordinary completed call, and the chat would drop the
           // page or secret card the user stopped.
-          if (context.signal?.aborted) throw error${answers ? answerClosedInChat(answers.closedInChatNote) : ''}
+          if (context.signal?.aborted || error?.refusedInScript) throw error${answers ? answerClosedInChat(answers.closedInChatNote) + answerConnectionLost(answers.connectionLostNote) : ''}
           return failure({ schemaVersion: ${TOOL_SCHEMA_VERSION}, ok: false, action: args.action, error: { message: error instanceof Error ? error.message : String(error), kind: "runtime" } })
         }${answers ? ANSWER_WAIT_RELEASE : ''}
       },
@@ -727,20 +626,22 @@ ${secretRun ? SECRET_RUN_PERMISSION : ''}${answers ? answerWaitSetup(answers.wai
 };
 
 export const CODE_MODE_CATALOG_LINES = {
-  magio: 'Magio projects, sessions and worktrees: dispatch a session, link a PR, list models, move this session into a worktree (it can help when the checkout looks busy; ask unless the request already calls for separate work)',
+  magio: 'Magio projects, sessions, worktrees and sidebar folders: dispatch a session, link a PR, list models, file in folders, move this session into a worktree (it can help when the checkout looks busy; ask unless the request already calls for separate work)',
   magio_schedule: 'Scheduled tasks: prompts Magio runs on a schedule',
   magio_web: "Magio's browser panel, to check your work by looking at it: open a page, read it, click and type",
   magio_memory: 'Memory that persists across sessions',
-  magio_knowledge: "The project's notes, todos and plans. Add a todo when asked or when you stop with work left",
+  magio_knowledge: "The project's notes, todos and plans. Add a todo when asked or when you stop with work left. Asked to save a plan, use knowledge.save with kind plan, in Plan mode too: Plan mode's ~/.opencode/plan is for when the user asks for a file, and Project knowledge does not show it",
   magio_notify: 'Notify the user outside the chat: when long work finishes and they have likely stepped away, when you are blocked on them, or when they asked to be told',
   magio_usage: 'Provider usage limits and reset times. Read it when the user asks about limits or usage, or when picking a model for work depends on them; never poll',
   magio_terminal: "Magio's terminal panel, read-only: list a folder's terminals and read what one printed. Read it when the answer is in a terminal the user is looking at",
+  magio_actions: "The project's actions, the commands the user saved to run the app: list them, run one, read its output, stop your own run",
 };
 
 export const OPENCODE_TOOLS_REPLACED_BY_CONTROL = ['opencode_worktree_create', 'opencode_models'];
 
-export const buildAgentToolEntries = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeWorkflow }: Required<PluginOptions>) => ({
-  control: includeControl ? createToolEntry({ name: 'magio', description: CONTROL_TOOL_DESCRIPTION, definitions: MAGIO_AGENT_TOOL_ACTION_DEFINITIONS, parameters: CONTROL_PARAMETER_PROPERTIES, codeMode: true }) : '',
+export const buildAgentToolEntries = ({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeActions, includeWorkflow }: Required<PluginOptions>) => ({
+  control: includeControl ? createToolEntry({ name: 'magio', description: CONTROL_TOOL_DESCRIPTION, definitions: MAGIO_AGENT_TOOL_ACTION_DEFINITIONS, parameters: CONTROL_PARAMETER_PROPERTIES, codeMode: true })
+    + createToolEntry({ name: REPORT_TOOL, description: REPORT_TOOL_DESCRIPTION, definitions: MAGIO_REPORT_ACTION_DEFINITIONS, parameters: REPORT_PARAMETER_PROPERTIES, codeMode: false }) : '',
   schedule: includeSchedule ? createToolEntry({ name: 'magio_schedule', description: SCHEDULE_TOOL_DESCRIPTION, definitions: MAGIO_SCHEDULE_ACTION_DEFINITIONS, parameters: SCHEDULE_PARAMETER_PROPERTIES, codeMode: true }) : '',
   web: includeWeb ? createToolEntry({ name: 'magio_web', description: WEB_TOOL_DESCRIPTION, definitions: MAGIO_WEB_ACTION_DEFINITIONS, parameters: WEB_PARAMETER_PROPERTIES, codeMode: true }) : '',
   memory: includeMemory ? createToolEntry({ name: 'magio_memory', description: MEMORY_TOOL_DESCRIPTION, definitions: MAGIO_MEMORY_ACTION_DEFINITIONS, parameters: MEMORY_PARAMETER_PROPERTIES, codeMode: true }) : '',
@@ -752,7 +653,7 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
     definitions: MAGIO_RENDER_ACTION_DEFINITIONS,
     parameters: includeShare ? { ...RENDER_PARAMETER_PROPERTIES, share: RENDER_SHARE_PARAMETER } : RENDER_PARAMETER_PROPERTIES,
     codeMode: false,
-    answers: { waitsWhen: 'args.awaitAnswer === true', closedInChatNote: RENDER_PAGE_CLOSED_IN_CHAT_NOTE },
+    answers: { waitsWhen: 'args.awaitAnswer === true', closedInChatNote: RENDER_PAGE_CLOSED_IN_CHAT_NOTE, connectionLostNote: RENDER_PAGE_CONNECTION_LOST_NOTE },
   }) : '',
   secret: includeSecret ? createToolEntry({
     name: 'magio_secret',
@@ -760,12 +661,13 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
     definitions: MAGIO_SECRET_ACTION_DEFINITIONS,
     parameters: SECRET_PARAMETER_PROPERTIES,
     codeMode: false,
-    answers: { waitsWhen: '(args.action !== "secret.forget" && args.action !== "forget") || args.saved === true', closedInChatNote: SECRET_REQUEST_CLOSED_IN_CHAT_NOTE },
+    answers: { waitsWhen: '(args.action !== "secret.forget" && args.action !== "forget") || args.saved === true', closedInChatNote: SECRET_REQUEST_CLOSED_IN_CHAT_NOTE, connectionLostNote: SECRET_CONNECTION_LOST_NOTE },
     secretRun: true,
   }) : '',
   image: includeImage ? createToolEntry({ name: 'magio_image', description: IMAGE_TOOL_DESCRIPTION, definitions: MAGIO_IMAGE_ACTION_DEFINITIONS, parameters: IMAGE_PARAMETER_PROPERTIES, codeMode: false }) : '',
   usage: includeUsage ? createToolEntry({ name: 'magio_usage', description: USAGE_TOOL_DESCRIPTION, definitions: MAGIO_USAGE_ACTION_DEFINITIONS, parameters: USAGE_PARAMETER_PROPERTIES, codeMode: true }) : '',
   terminal: includeTerminal ? createToolEntry({ name: 'magio_terminal', description: TERMINAL_TOOL_DESCRIPTION, definitions: MAGIO_TERMINAL_ACTION_DEFINITIONS, parameters: TERMINAL_PARAMETER_PROPERTIES, codeMode: true }) : '',
+  actions: includeActions ? createToolEntry({ name: 'magio_actions', description: ACTIONS_TOOL_DESCRIPTION, definitions: MAGIO_PROJECT_ACTIONS_ACTION_DEFINITIONS, parameters: ACTIONS_PARAMETER_PROPERTIES, codeMode: true }) : '',
   workflow: includeWorkflow
     ? createToolEntry({ name: 'magio_workflow', description: WORKFLOW_TOOL_DESCRIPTION, definitions: MAGIO_WORKFLOW_ACTION_DEFINITIONS, parameters: WORKFLOW_PARAMETER_PROPERTIES, codeMode: false })
       + createToolEntry({ name: WORKFLOW_ANSWER_TOOL, description: WORKFLOW_ANSWER_TOOL_DESCRIPTION, definitions: MAGIO_WORKFLOW_ANSWER_ACTION_DEFINITIONS, parameters: WORKFLOW_ANSWER_PARAMETER_PROPERTIES, codeMode: false })
@@ -773,9 +675,9 @@ export const buildAgentToolEntries = ({ includeControl, includeSchedule, include
 });
 
 const createPluginSource = (options: Required<PluginOptions>) => {
-  const { includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeSecret, includeUsage, includeTerminal } = options;
+  const { includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeSecret, includeUsage, includeTerminal, includeActions } = options;
   const entries = [];
-  const included = { magio: includeControl, magio_schedule: includeSchedule, magio_web: includeWeb, magio_memory: includeMemory, magio_knowledge: includeKnowledge, magio_notify: includeNotify, magio_usage: includeUsage, magio_terminal: includeTerminal };
+  const included = { magio: includeControl, magio_schedule: includeSchedule, magio_web: includeWeb, magio_memory: includeMemory, magio_knowledge: includeKnowledge, magio_notify: includeNotify, magio_usage: includeUsage, magio_terminal: includeTerminal, magio_actions: includeActions };
   for (const [name, description] of Object.entries(CODE_MODE_CATALOG_LINES)
     .filter((entry): entry is [keyof typeof included, string] => Object.hasOwn(included, entry[0]))) {
     if (included[name]) entries.push(`    tools.namespace(${JSON.stringify({ name, description })})
@@ -833,7 +735,7 @@ const followUserPrompts = async (events) => {
     else if (event.data.delivery === "steer") endWaits(sessionID)
   }
 }
-` : ''}
+` : ''}${includeKnowledge ? PLAN_SAVE_NOTE_HELPER : ''}
 export default {
   id: ${JSON.stringify(PLUGIN_ID)},
   setup: async (ctx) => {
@@ -850,13 +752,14 @@ ${entries.join('')}    })${includeRender || includeSecret ? `
     if (ctx.event?.subscribe) {
       followUserPrompts(ctx.event.subscribe({ types: ["session.inbox.delivery.changed", "session.inbox.delivered", "session.inbox.cancelled", "session.deleted"] }))
         .catch((error) => console.warn("[magio-agent-tool] stopped following the user's prompts:", error?.message ?? error))
-    }` : ''}${includeControl ? LEAD_COMPACTION_HOOK : ''}
+    }` : ''}${includeKnowledge ? `
+    for (const name of ["context", "compaction", "generate"]) await ctx.session.hook(name, notePlanSaves)` : ''}${includeControl ? REPORT_SUBAGENT_HOOK + LEAD_COMPACTION_HOOK : ''}
   },
 }
 `;
 };
 
-export const AGENT_TOOL_DYNAMIC_HELPERS = `const secretRunCommand = ${secretRunCommand.toString()}
+export const AGENT_TOOL_DYNAMIC_HELPERS = `${PLAN_SAVE_NOTE_HELPER}const secretRunCommand = ${secretRunCommand.toString()}
 const secretRunCommandLine = ${secretRunCommandLine.toString()}
 const pagesWaitingForChat = new Map()
 const isAgentPrompt = ${isAgentPrompt.toString()}
@@ -896,23 +799,24 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
     getActiveHost = () => null,
     executeAction,
     resolveSessionDirectory,
+    releaseAnswerWaits,
+    keepAliveMs,
   } = dependencies;
-  const pluginRoot = path.join(instanceDir, 'agent-tool');
-  const pluginDirectory = path.join(pluginRoot, PLUGIN_ID);
-  const pluginPath = path.join(pluginDirectory, 'index.js');
-  const pluginManifestPath = path.join(pluginDirectory, 'package.json');
+  const projectActions = dependencies.projectActions ? createProjectActionsTool(dependencies.projectActions) : null;
+  const pluginDirectory = path.join(instanceDir, 'agent-tool', PLUGIN_ID);
   let activeToken: string | null = null;
 
   const { callbackHost, isSameMachineAddress } = createCallbackAddress(getActiveHost);
 
-  const materializePlugin = async ({ includeControl = true, includeSchedule = false, includeWeb = true, includeMemory = true, includeKnowledge = false, includeNotify = false, includeRender = false, includeShare = false, includeImage = false, includeSecret = false, includeUsage = false, includeTerminal = false, includeWorkflow = false }: PluginOptions = {}) => {
-    if (!includeControl && !includeSchedule && !includeWeb && !includeMemory && !includeKnowledge && !includeNotify && !includeRender && !includeImage && !includeSecret && !includeUsage && !includeTerminal && !includeWorkflow) {
+  const materializePlugin = async ({ includeControl = true, includeSchedule = false, includeWeb = true, includeMemory = true, includeKnowledge = false, includeNotify = false, includeRender = false, includeShare = false, includeImage = false, includeSecret = false, includeUsage = false, includeTerminal = false, includeActions = false, includeWorkflow = false }: PluginOptions = {}, targetDir = instanceDir) => {
+    if (!includeControl && !includeSchedule && !includeWeb && !includeMemory && !includeKnowledge && !includeNotify && !includeRender && !includeImage && !includeSecret && !includeUsage && !includeTerminal && !includeActions && !includeWorkflow) {
       throw new Error('At least one Magio managed tool must be enabled to inject the plugin');
     }
-    await fsPromises.mkdir(pluginDirectory, { recursive: true });
-    await fsPromises.writeFile(pluginManifestPath, PLUGIN_PACKAGE_JSON, { mode: 0o600 });
-    await fsPromises.writeFile(pluginPath, createPluginSource({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare: includeRender && includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeWorkflow }), { mode: 0o600 });
-    return pluginDirectory;
+    const directory = path.join(targetDir, 'agent-tool', PLUGIN_ID);
+    await fsPromises.mkdir(directory, { recursive: true });
+    await fsPromises.writeFile(path.join(directory, 'package.json'), PLUGIN_PACKAGE_JSON, { mode: 0o600 });
+    await fsPromises.writeFile(path.join(directory, 'index.js'), createPluginSource({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare: includeRender && includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeActions, includeWorkflow }), { mode: 0o600 });
+    return directory;
   };
 
   const createChildEnv = () => {
@@ -976,15 +880,18 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
         .catch(() => undefined);
     }
     try {
-      const secretAction = MAGIO_SECRET_ACTIONS.includes(action);
-      const contextSessionId = knowledgeAction || secretAction ? sessionID : asNonEmptyString(payload.contextSessionId) ?? sessionID;
+      const ownedAction = MAGIO_SECRET_ACTIONS.includes(action) || MAGIO_PROJECT_ACTIONS_ACTIONS.includes(action) || action === 'report.send';
+      const contextSessionId = knowledgeAction || ownedAction ? sessionID : asNonEmptyString(payload.contextSessionId) ?? sessionID;
       const contextCallId = asNonEmptyString(payload.callID);
       const actionOptions: ControlOptions = { ...options };
       if (action === 'secret.run' && payload.tool === 'magio_secret') actionOptions.secretRunAuthorized = true;
       if (contextSessionId) actionOptions.contextSessionId = contextSessionId;
       if (contextCallId) actionOptions.contextCallId = contextCallId;
       const input = { ...payload.input, action };
-      const data = await executeAction(action, input, contextDirectory, actionOptions);
+      if (MAGIO_PROJECT_ACTIONS_ACTIONS.includes(action) && !projectActions) throw new Error('Project actions are not available on this server');
+      const data = projectActions && MAGIO_PROJECT_ACTIONS_ACTIONS.includes(action)
+        ? await projectActions.execute(action, input, { directory: contextDirectory ?? null, sessionId: contextSessionId ?? null, signal: options.signal })
+        : await executeAction(action, input, contextDirectory, actionOptions);
       return createResult({ ok: true, action, data });
     } catch (error) {
       const fields = controlErrorFields(error);
@@ -1024,6 +931,15 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
     return set.size;
   };
 
+  const processSessionEvent = ({ type, properties }: { type: string; properties: object }) => {
+    const sessionID = 'sessionID' in properties ? asNonEmptyString(properties.sessionID) : null;
+    if (!sessionID) return;
+    // external: https://github.com/anomalyco/opencode OpenCode 2 supplies no plugin abort signal; turn cancellation stops pending Magio actions here.
+    if (type === 'session.idle' && 'aborted' in properties && properties.aborted === true) abortSession(sessionID);
+    if (type === 'session.idle' || type === 'session.error') releaseAnswerWaits?.(sessionID);
+    if (type === 'session.archived' || type === 'session.deleted') void projectActions?.stopSessionRuns(sessionID);
+  };
+
   const registerRoutes = (app: Application, express: Pick<ExpressFactory, 'json'>) => {
     app.post<AgentToolPayload>('/api/magio/agent-tool', express.json({ limit: '1mb' }), async (req, res) => {
       if (!authorize(req)) return res.status(401).json({ error: 'Unauthorized' });
@@ -1034,15 +950,17 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
       req.once('aborted', abortOnDisconnect);
       res.once('close', abortOnDisconnect);
       const untrack = trackInflight(asNonEmptyString(req.body?.sessionID), controller);
+      const { send, stop } = keepResponseAlive(res, keepAliveMs);
       try {
-        return res.json(await execute(req.body, { signal: controller.signal }));
+        return send(await execute(req.body, { signal: controller.signal }));
       } catch (error) {
-        return res.json(createResult({
+        return send(createResult({
           ok: false,
           action: req.body?.input?.action,
           error: { message: error instanceof Error ? error.message : String(error), kind: 'runtime' },
         }));
       } finally {
+        stop();
         untrack();
         req.off('aborted', abortOnDisconnect);
         res.off('close', abortOnDisconnect);
@@ -1053,11 +971,14 @@ export const createAgentToolRuntime = (dependencies: AgentToolDependencies) => {
   return {
     pluginDirectory,
     materializePlugin,
+    useChildToken: (token: string) => { activeToken = token; },
     createChildEnv,
     ensureBridgeCredentials,
     authorizeRequest: authorize,
     registerRoutes,
     execute,
     abortSession,
+    processSessionEvent,
+    hasProjectActions: (directory: string) => projectActions?.hasActions(directory) ?? Promise.resolve(false),
   };
 };

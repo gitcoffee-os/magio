@@ -27,12 +27,21 @@ test('the desktop app takes its icon from mac.icon, not from the asset catalog',
   // CFBundleIconName would point macOS at Assets.car, a compile of upstream's
   // cube artwork that was never rebuilt after our .icon sources changed. The
   // plist may declare only keys we reviewed: the local-network and Apple-events
-  // purpose strings. Anything else means a merge reintroduced something
-  // unreviewed.
+  // purpose strings, plus the calendar, reminders and camera strings that
+  // v2.9.0 added for commands run in Magio's terminals. Anything else means a
+  // merge reintroduced something unreviewed. Those three pairs match the
+  // entitlements in resources/entitlements.mac.plist; the app's own windows and
+  // browser panel still deny camera requests in main.mjs.
   const extendInfoKeys = Object.keys(mac.extendInfo ?? {}).sort();
   assert.deepEqual(extendInfoKeys, [
     'NSAppleEventsUsageDescription',
+    'NSCalendarsFullAccessUsageDescription',
+    'NSCalendarsUsageDescription',
+    'NSCalendarsWriteOnlyAccessUsageDescription',
+    'NSCameraUsageDescription',
     'NSLocalNetworkUsageDescription',
+    'NSRemindersFullAccessUsageDescription',
+    'NSRemindersUsageDescription',
   ]);
   assert.ok(!extendInfoKeys.includes('CFBundleIconName'));
 });

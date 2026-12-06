@@ -120,9 +120,18 @@ export default defineConfig({
       }
     },
     {
+      files: ["packages/web/server/**", "packages/web/bin/**", "packages/electron/*.{js,mjs,cjs,ts}"],
+      rules: { "magio/no-opendir": "error" },
+    },
+    {
+      files: ["packages/web/server/**"],
+      rules: { "magio/no-direct-simple-git": "error" },
+    },
+    {
       files: ["packages/ui/src/**/*.ts", "packages/ui/src/**/*.tsx"],
       rules: {
         "magio/no-physical-sides": "error",
+        "magio/no-focus-within-reveal": "error",
         "magio/no-cross-runtime-imports": "error",
       },
     },

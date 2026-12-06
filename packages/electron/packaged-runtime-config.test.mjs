@@ -60,6 +60,17 @@ describe('runtime config script', () => {
     assert.deepEqual(window.__MAGIO_RUNTIME_HEADERS__, { 'X-Other': 'other-value' });
   });
 
+  it('sets the boot outcome before the application runs, so it never waits for the one injected at dom-ready', () => {
+    const outcome = { target: 'local', status: 'ok', localAvailable: true };
+    assert.deepEqual(run({ __MAGIO_READ_RUNTIME_CONFIG__: () => ({ ...VALUES, bootOutcome: outcome }) }).__MAGIO_DESKTOP_BOOT_OUTCOME__, outcome);
+    assert.equal(run({ __MAGIO_READ_RUNTIME_CONFIG__: () => ({ ...VALUES, bootOutcome: null }) }).__MAGIO_DESKTOP_BOOT_OUTCOME__, undefined);
+  });
+
+  it('tells the page whether its local server had started when the page loaded', () => {
+    assert.equal(run({ __MAGIO_READ_RUNTIME_CONFIG__: () => ({ ...VALUES, localServerStarted: true }) }).__MAGIO_LOCAL_SERVER_STARTED__, true);
+    assert.equal(run({ __MAGIO_READ_RUNTIME_CONFIG__: () => VALUES }).__MAGIO_LOCAL_SERVER_STARTED__, false);
+  });
+
   it('leaves the token and headers unset when there are none', () => {
     const window = run({ __MAGIO_READ_RUNTIME_CONFIG__: () => ({ ...VALUES, clientToken: '', requestHeaders: {} }) });
     assert.equal(window.__MAGIO_CLIENT_TOKEN__, undefined);
