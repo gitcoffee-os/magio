@@ -30,7 +30,9 @@ const CHANGELOG_API_URL = 'https://api.magio.exmay.com/v1/changelog/full';
 const CHANGELOG_INDEX_URL = 'https://raw.githubusercontent.com/gitcoffee-os/magio/main/changelog/index.json';
 const CANARY_NOTES_MIRROR_URL = 'https://downloads.magio.exmay.com/desktop/canary/canary-notes.json';
 const CANARY_NOTES_URL = 'https://github.com/gitcoffee-os/magio/releases/download/canary/canary-notes.json';
-const PULL_URL = 'https://github.com/gitcoffee-os/magio/pull/';
+// Notes are upstream changelog entries, so their PR numbers live in the upstream
+// repository; a gitcoffee-os/magio link would 404.
+const PULL_URL = 'https://github.com/openchamber/openchamber/pull/';
 
 const GROUPS: [GroupKey, string][] = [
   ['new', 'New'],

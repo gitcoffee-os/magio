@@ -10,7 +10,7 @@ export const THEME_PACKAGE_MAX_BYTES = 48 * 1024 * 1024;
 const PACKAGE_LIMITS = { maxFileBytes: 16 * 1024 * 1024, maxTotalBytes: THEME_PACKAGE_MAX_BYTES, maxEntries: 16 };
 const THEME_ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 const PACKAGE_ASSET = (id: string) => new RegExp(`^${id.replace(/[.]/g, '\\.')}-(?:background|ui|code)-[0-9a-f]{8}\\.(?:png|jpe?g|webp|woff2?|ttf|otf)$`, 'i');
-const DOWNLOAD_HOST = /(?:^|\.)magio\.dev$/;
+const DOWNLOAD_HOST = /(?:^|\.)magio\.exmay\.com$/;
 const fileErrorSchema = z.object({ code: z.string() });
 
 export class ThemePackageError extends Error {
